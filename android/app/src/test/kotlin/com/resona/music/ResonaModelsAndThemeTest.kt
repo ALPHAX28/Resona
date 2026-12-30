@@ -1,6 +1,10 @@
 package com.resona.music
 
+import com.resona.music.data.extractVisitorDataFromSwJs
 import com.resona.music.data.migrateLegacyProfile
+import com.resona.music.data.sortIpv6First
+import kotlinx.serialization.json.Json
+import java.net.InetAddress
 import com.resona.music.model.AppConfig
 import com.resona.music.model.ArtistRef
 import com.resona.music.model.BackdropStyle
@@ -91,5 +95,19 @@ class ResonaModelsAndThemeTest {
         val migratedCustom = migrateLegacyProfile(custom)
         assertEquals("Arnab", migratedCustom.profile.displayName)
         assertEquals("", migratedCustom.profile.handle)
+    }
+
+    @Test
+    fun sortIpv6FirstAndSwJsVisitorDataExtractionWork() {
+        val v4 = InetAddress.getByName("117.99.238.185")
+        val v6 = InetAddress.getByName("2401:4900:3e34::1")
+        val sorted = sortIpv6First(listOf(v4, v6))
+        assertEquals(v6, sorted[0])
+        assertEquals(v4, sorted[1])
+
+        val sample = ")]}'\n[[null,null,[[[\"a\",\"b\",\"c\",\"d\",\"e\",\"f\",\"g\",\"h\",\"i\",\"j\",\"k\",\"l\",\"m\",\"CgtTestVisitor123\"]]]]]"
+        val extracted = extractVisitorDataFromSwJs(sample, Json { ignoreUnknownKeys = true })
+        assertEquals("CgtTestVisitor123", extracted)
+        assertEquals(null, extractVisitorDataFromSwJs("invalid json", Json))
     }
 }

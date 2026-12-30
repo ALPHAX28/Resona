@@ -41,6 +41,7 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import okhttp3.Cache
 import okhttp3.ConnectionPool
+import okhttp3.Dns
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -48,7 +49,23 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 import java.io.IOException
+import java.net.Inet6Address
+import java.net.InetAddress
 import java.util.concurrent.TimeUnit
+
+internal fun sortIpv6First(addresses: List<InetAddress>): List<InetAddress> =
+    addresses.sortedBy { if (it is Inet6Address) 0 else 1 }
+
+internal fun extractVisitorDataFromSwJs(rawBody: String, json: Json): String? = runCatching {
+    val cleaned = rawBody.trimStart().removePrefix(")]}'")
+    val root = json.parseToJsonElement(cleaned).jsonArray
+    root.getOrNull(0)?.jsonArray
+        ?.getOrNull(2)?.jsonArray
+        ?.getOrNull(0)?.jsonArray
+        ?.getOrNull(0)?.jsonArray
+        ?.getOrNull(13)?.jsonPrimitive?.contentOrNull
+        ?.takeIf { it.isNotBlank() }
+}.getOrNull()
 
 data class WatchNextResult(
     val upNext: List<TrackItem>,
@@ -60,6 +77,10 @@ class InnerTubeClient(context: Context) {
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
 
     val okHttp: OkHttpClient = OkHttpClient.Builder()
+        .dns(object : Dns {
+            override fun lookup(hostname: String): List<InetAddress> =
+                sortIpv6First(Dns.SYSTEM.lookup(hostname))
+        })
         .connectionPool(ConnectionPool(8, 2, TimeUnit.MINUTES))
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
@@ -852,9 +873,14 @@ class InnerTubeClient(context: Context) {
         val androidSdkVersion: Int? = null,
     )
 
-    private fun fetchOrCachedVisitorData(apiUa: String): String? {
-        cachedVisitorData?.takeIf { it.isNotBlank() }?.let { return it }
-        return runCatching {
+    private fun fetchOrCachedVisitorData(apiUa: String, forceRefresh: Boolean = false): String? {
+        if (!forceRefresh) {
+            cachedVisitorData?.takeIf { it.isNotBlank() }?.let { return it }
+        } else {
+            cachedVisitorData = null
+        }
+
+        val fromVisitorApi = runCatching {
             val payload = buildJsonObject {
                 put("context", buildJsonObject {
                     put("client", buildJsonObject {
@@ -874,13 +900,28 @@ class InnerTubeClient(context: Context) {
             okHttp.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@use null
                 val raw = resp.body?.string().orEmpty()
-                val vd = json.parseToJsonElement(raw).jsonObject.digStr("responseContext", "visitorData")
-                if (!vd.isNullOrBlank()) {
-                    cachedVisitorData = vd
-                    vd
-                } else null
+                json.parseToJsonElement(raw).jsonObject
+                    .digStr("responseContext", "visitorData")
+                    ?.takeIf { it.isNotBlank() }
             }
         }.getOrNull()
+
+        val vd = fromVisitorApi ?: runCatching {
+            val req = Request.Builder()
+                .url("https://www.youtube.com/sw.js_data")
+                .header("User-Agent", apiUa)
+                .get()
+                .build()
+            okHttp.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                extractVisitorDataFromSwJs(resp.body?.string().orEmpty(), json)
+            }
+        }.getOrNull()
+
+        if (!vd.isNullOrBlank()) {
+            cachedVisitorData = vd
+        }
+        return vd
     }
 
     private fun buildClientPlayerBody(videoId: String, spec: PlayerClientSpec, visitorData: String?): String =
@@ -973,81 +1014,88 @@ class InnerTubeClient(context: Context) {
                 ),
             ).filterNot { it.name in excludedClients }
 
-            val visitorData = fetchOrCachedVisitorData(visionUa)
+            var visitorData = fetchOrCachedVisitorData(visionUa)
 
             for (spec in specs) {
-                val respObj = runCatching {
-                    val body = buildClientPlayerBody(videoId, spec, visitorData)
-                    val req = Request.Builder()
-                        .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
-                        .header("Content-Type", "application/json")
-                        .header("User-Agent", spec.apiUserAgent)
-                        .header("X-YouTube-Client-Name", spec.clientIdHeader)
-                        .header("X-YouTube-Client-Version", spec.version)
-                        .apply {
-                            if (!visitorData.isNullOrBlank()) header("X-Goog-Visitor-Id", visitorData)
+                val maxAttempts = if (spec.name == "VISIONOS") 3 else 1
+                for (attempt in 0 until maxAttempts) {
+                    if (attempt > 0) {
+                        visitorData = fetchOrCachedVisitorData(visionUa, forceRefresh = true)
+                    }
+                    val respObj = runCatching {
+                        val body = buildClientPlayerBody(videoId, spec, visitorData)
+                        val req = Request.Builder()
+                            .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
+                            .header("Content-Type", "application/json")
+                            .header("User-Agent", spec.apiUserAgent)
+                            .header("X-YouTube-Client-Name", spec.clientIdHeader)
+                            .header("X-YouTube-Client-Version", spec.version)
+                            .apply {
+                                if (!visitorData.isNullOrBlank()) header("X-Goog-Visitor-Id", visitorData)
+                            }
+                            .post(body.toRequestBody(jsonMedia))
+                            .build()
+                        okHttp.newCall(req).execute().use { resp ->
+                            if (!resp.isSuccessful) return@use null
+                            val raw = resp.body?.string().orEmpty()
+                            if (raw.isBlank()) null else json.parseToJsonElement(raw).jsonObject
                         }
-                        .post(body.toRequestBody(jsonMedia))
-                        .build()
-                    okHttp.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) return@use null
-                        val raw = resp.body?.string().orEmpty()
-                        if (raw.isBlank()) null else json.parseToJsonElement(raw).jsonObject
+                    }.getOrNull() ?: continue
+
+                    val statusStr = respObj["playabilityStatus"]?.digStr("status")
+                    if (statusStr == "LOGIN_REQUIRED") {
+                        cachedVisitorData = null
+                        continue
                     }
-                }.getOrNull() ?: continue
 
-                val statusStr = respObj["playabilityStatus"]?.digStr("status")
-                if (statusStr == "LOGIN_REQUIRED") {
-                    cachedVisitorData = null
-                    continue
-                }
+                    val streaming = respObj["streamingData"]?.jsonObject ?: continue
+                    val adaptive = streaming["adaptiveFormats"]?.jsonArray.orEmpty()
+                    val regular = streaming["formats"]?.jsonArray.orEmpty()
 
-                val streaming = respObj["streamingData"]?.jsonObject ?: continue
-                val adaptive = streaming["adaptiveFormats"]?.jsonArray.orEmpty()
-                val regular = streaming["formats"]?.jsonArray.orEmpty()
-
-                val audioFormats = (adaptive + regular).mapNotNull { el ->
-                    val o = el.jsonObject
-                    val url = o["url"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-                    val mime = o["mimeType"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                    if (!mime.startsWith("audio/")) return@mapNotNull null
-                    val itag = o["itag"]?.jsonPrimitive?.intOrNull ?: 0
-                    val bitrate = (o["bitrate"]?.jsonPrimitive?.intOrNull ?: 128000) / 1000
-                    val durMs = o["approxDurationMs"]?.jsonPrimitive?.longOrNull ?: 0L
-                    val clen = o["contentLength"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L
-                    val score = when {
-                        preferBestM4a && itag == 140 -> 500
-                        preferBestM4a && itag == 141 -> 600
-                        !preferBestM4a && itag == 251 -> 450
-                        mime.contains("mp4") -> 350 + bitrate
-                        else -> 200 + bitrate
-                    }
-                    Pair(
-                        score,
-                        ResolvedStreamInfo(
-                            videoId = videoId,
-                            url = url,
-                            mimeType = mime.substringBefore(";"),
-                            bitrateKbps = bitrate,
-                            durationMs = durMs,
-                            contentLength = clen,
-                            userAgent = spec.streamUserAgent,
-                            clientName = spec.name,
-                        ),
-                    )
-                }.sortedByDescending { it.first }
-
-                for ((_, candidate) in audioFormats) {
-                    if (verifyPlayableStream(candidate.url, spec.streamUserAgent, candidate.contentLength)) {
-                        android.util.Log.d(
-                            "ResonaStream",
-                            "Resolved $videoId via ${spec.name} (${candidate.mimeType}, ${candidate.bitrateKbps}kbps)",
+                    val audioFormats = (adaptive + regular).mapNotNull { el ->
+                        val o = el.jsonObject
+                        val url = o["url"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                        val mime = o["mimeType"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        if (!mime.startsWith("audio/")) return@mapNotNull null
+                        val itag = o["itag"]?.jsonPrimitive?.intOrNull ?: 0
+                        val bitrate = (o["bitrate"]?.jsonPrimitive?.intOrNull ?: 128000) / 1000
+                        val durMs = o["approxDurationMs"]?.jsonPrimitive?.longOrNull ?: 0L
+                        val clen = o["contentLength"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L
+                        val score = when {
+                            preferBestM4a && itag == 140 -> 500
+                            preferBestM4a && itag == 141 -> 600
+                            !preferBestM4a && itag == 251 -> 450
+                            mime.contains("mp4") -> 350 + bitrate
+                            else -> 200 + bitrate
+                        }
+                        Pair(
+                            score,
+                            ResolvedStreamInfo(
+                                videoId = videoId,
+                                url = url,
+                                mimeType = mime.substringBefore(";"),
+                                bitrateKbps = bitrate,
+                                durationMs = durMs,
+                                contentLength = clen,
+                                userAgent = spec.streamUserAgent,
+                                clientName = spec.name,
+                            ),
                         )
-                        return@withContext candidate
+                    }.sortedByDescending { it.first }
+
+                    var hadProbeFailure = false
+                    for ((_, candidate) in audioFormats) {
+                        if (verifyPlayableStream(candidate.url, spec.streamUserAgent, candidate.contentLength)) {
+                            return@withContext candidate
+                        }
+                        hadProbeFailure = true
+                    }
+                    // Clear potentially poisoned visitorData (e.g. experiment-gated 403 at >1 MB) so next attempt refreshes
+                    if (hadProbeFailure) {
+                        cachedVisitorData = null
                     }
                 }
             }
-            android.util.Log.w("ResonaStream", "Failed to resolve playable stream for $videoId (excluded=$excludedClients)")
             null
         }
 

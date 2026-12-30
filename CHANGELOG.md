@@ -10,6 +10,9 @@ All notable changes to **Resona Desktop** and **Resona Android** are documented 
 - **README Status Badges:** Added live GitHub Actions badges for CI tests (`main`) and Release Build status (`main`).
 - **Strict Branch Guardrail:** Updated `AGENTS.md` and `CONTRIBUTING.md` so day-to-day pushes go strictly to `dev` and never merge to `main` unless explicitly requested.
 
+### Fixed
+- **Android Stream Resolution (`visitorData` Rotation & IPv6-First DNS):** Cleared and rotated poisoned `visitorData` sessions up to 3x on `403` probe failures (e.g. experiment-gated range rejections past 1 MB) and `LOGIN_REQUIRED`, added `sw.js_data` fallback for `visitorData`, and preferred IPv6 DNS results on dual-stack networks.
+
 ---
 
 ## Desktop — `desktop-v0.1.0`
