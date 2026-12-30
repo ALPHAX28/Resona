@@ -6,6 +6,9 @@ All notable changes to **Resona Desktop** and **Resona Android** are documented 
 
 ### Added
 - **Unified Cross-Platform Backups (`resona-backup` v2):** Shared `.json` backup envelope across Windows Desktop and Android covering library collections, playlists (normalized millisecond timestamps), settings, and taste/recommendation weights, while keeping platform-specific extras (`backdrop`, `volume`/EQ on Desktop; `backdrop`, `cache_limit_mb`, `persistent_slow_retry`, `profile`, `episode_progress_seconds` on Android) non-destructively scoped. Both platforms continue importing legacy Desktop v1 backups, raw Desktop `config.json`, and legacy Android raw camelCase saves.
+- **Automated Release Pipeline (`.github/workflows/release.yml`) & CI Tests (`.github/workflows/ci.yml`):** Full test-first CI suite (Python sidecar/release script, Rust Desktop, and Kotlin Android) runs on `dev`, `main`, and PRs. Merging to `main` strictly gates release builds behind all three test suites passing before auto-versioning (`vX.Y.Z`), building the Windows installer (with dynamic `RESONA_VERSION` stamping) and signed Android APK (when signing secrets are configured), generating categorized release notes + `SHA256SUMS.txt`, and publishing a GitHub Release.
+- **README Status Badges:** Added live GitHub Actions badges for CI tests (`main` & `dev`) and Release Build status (`main`).
+- **Strict Branch Guardrail:** Updated `AGENTS.md` and `CONTRIBUTING.md` so day-to-day pushes go strictly to `dev` and never merge to `main` unless explicitly requested.
 
 ---
 

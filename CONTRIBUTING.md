@@ -7,9 +7,9 @@ Thank you for helping improve **Resona**!
 Resona uses a two-branch model:
 
 - **`dev`** — Active development branch for features, bug fixes, and refactors. Target all Pull Requests here.
-- **`main`** — Release branch containing tested, production-ready code. Releases are tagged per platform:
-  - Desktop: `desktop-vX.Y.Z` (e.g. `desktop-v0.1.0`)
-  - Android: `android-vX.Y.Z` (e.g. `android-v1.0.0`)
+- **`main`** — Release branch containing tested, production-ready code. Every merge into `main` triggers the automated GitHub Actions release pipeline (`.github/workflows/release.yml`), which computes the next SemVer tag (`vX.Y.Z`) from commit history, builds the Desktop installer and Android release APK (when signing secrets are configured), generates categorized release notes, and publishes a GitHub Release with `SHA256SUMS.txt`.
+
+> Use Conventional Commit prefixes (`feat:`, `fix:`, `perf:`, `refactor:`, `docs:`, `chore:`, `remove:` / `revert:`, or `BREAKING CHANGE` / `!:`) so release notes and SemVer bumps are categorized accurately.
 
 ## Product & UX Principles
 

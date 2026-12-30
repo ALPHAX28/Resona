@@ -13,6 +13,17 @@ val keystoreProps = Properties().apply {
   }
 }
 
+val resonaVersionName = providers.gradleProperty("resonaVersionName")
+  .orNull
+  ?.trim()
+  ?.removePrefix("v")
+  ?.takeIf { it.isNotEmpty() }
+  ?: "1.0.0"
+val resonaVersionCode = providers.gradleProperty("resonaVersionCode")
+  .orNull
+  ?.toIntOrNull()
+  ?: 1
+
 android {
   namespace = "com.resona.music"
   compileSdk = 36
@@ -20,8 +31,8 @@ android {
     applicationId = "com.resona.music"
     minSdk = 26
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0.0"
+    versionCode = resonaVersionCode
+    versionName = resonaVersionName
   }
 
   signingConfigs {
@@ -66,7 +77,7 @@ kotlin {
 }
 
 base {
-  archivesName.set("Resona-v1.0.0")
+  archivesName.set("Resona-v$resonaVersionName")
 }
 
 dependencies {

@@ -1,0 +1,300 @@
+name: Release Pipeline
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      version_override:
+        description: "Optional explicit version (e.g. 1.0.0 or 1.2.0). Leave empty for auto SemVer bump."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: resona-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Stage 1: Version calculation + FULL test suites (strict gate before build)
+  # ---------------------------------------------------------------------------
+  prepare:
+    name: Compute Version & Release Notes
+    runs-on: ubuntu-latest
+    outputs:
+      skip: ${{ steps.prep.outputs.skip }}
+      version: ${{ steps.prep.outputs.version }}
+      tag: ${{ steps.prep.outputs.tag }}
+      prev_tag: ${{ steps.prep.outputs.prev_tag }}
+      android_version_code: ${{ steps.prep.outputs.android_version_code }}
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Calculate next version and generate notes
+        id: prep
+        env:
+          VERSION_OVERRIDE: ${{ github.event.inputs.version_override || '' }}
+        run: |
+          python .github/scripts/prepare_release.py \
+            --version-override "$VERSION_OVERRIDE" \
+            --notes-out release_notes.md \
+            --event-name "${{ github.event_name }}" \
+            --repo "${{ github.repository }}"
+
+      - name: Upload release notes
+        if: steps.prep.outputs.skip != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: release_notes.md
+          retention-days: 7
+
+  test-sidecar:
+    name: Test Sidecar & Release Script
+    needs: prepare
+    if: needs.prepare.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install sidecar dependencies & run checks
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r sidecar/requirements.txt
+          python -m py_compile sidecar/ytm_bridge.py .github/scripts/prepare_release.py
+          python sidecar/test_bridge.py
+
+  test-desktop:
+    name: Test Desktop (Rust)
+    needs: prepare
+    if: needs.prepare.outputs.skip != 'true'
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust builds
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run full Desktop unit test suite
+        run: cargo test
+
+  test-android:
+    name: Test Android (Kotlin)
+    needs: prepare
+    if: needs.prepare.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run full Android unit test suite
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest --no-daemon --console=plain
+
+  # ---------------------------------------------------------------------------
+  # Stage 2: Release builds (ONLY run when ALL test suites pass)
+  # ---------------------------------------------------------------------------
+  build-desktop:
+    name: Build Windows Desktop Installer
+    needs: [prepare, test-sidecar, test-desktop, test-android]
+    if: needs.prepare.outputs.skip != 'true'
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust builds (app & installer)
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            installer -> installer/target
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Create isolated sidecar venv
+        shell: pwsh
+        run: |
+          python -m venv .venv
+          .\.venv\Scripts\python -m pip install --upgrade pip
+          .\.venv\Scripts\pip install -r sidecar\requirements.txt
+
+      - name: Build and package Windows installer
+        shell: pwsh
+        env:
+          TARGET_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          .\build_installer.ps1 -SkipTests -Version $env:TARGET_VERSION
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-installer
+          path: dist/Resona-Setup-v${{ needs.prepare.outputs.version }}.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  build-android:
+    name: Build Signed Android APK
+    needs: [prepare, test-sidecar, test-desktop, test-android]
+    if: needs.prepare.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    outputs:
+      apk_signed: ${{ steps.signing.outputs.apk_signed }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Check Android release signing secrets
+        id: signing
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            mkdir -p android/keystore
+            printf '%s' "$KS_B64" | base64 --decode > android/keystore/release.jks
+            {
+              echo "storeFile=keystore/release.jks"
+              echo "storePassword=$KS_PASS"
+              echo "keyAlias=$KEY_ALIAS"
+              echo "keyPassword=$KEY_PASS"
+            } > android/keystore.properties
+            echo "apk_signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Android signing secrets (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD) are not configured. Skipping signed release APK build."
+            echo "apk_signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build signed release APK
+        if: steps.signing.outputs.apk_signed == 'true'
+        working-directory: android
+        env:
+          VER_NAME: ${{ needs.prepare.outputs.version }}
+          VER_CODE: ${{ needs.prepare.outputs.android_version_code }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease \
+            -PresonaVersionName="$VER_NAME" \
+            -PresonaVersionCode="$VER_CODE" \
+            --no-daemon --console=plain
+
+      - name: Upload signed Android APK
+        if: steps.signing.outputs.apk_signed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: android/app/build/outputs/apk/release/Resona-v${{ needs.prepare.outputs.version }}-release.apk
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Clean up temporary keystore files
+        if: always()
+        run: |
+          rm -f android/keystore.properties android/keystore/release.jks
+
+  # ---------------------------------------------------------------------------
+  # Stage 3: Publish GitHub Release with SHA-256 checksums
+  # ---------------------------------------------------------------------------
+  publish-release:
+    name: Publish GitHub Release
+    needs: [prepare, build-desktop, build-android]
+    if: needs.prepare.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download release notes
+        uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+          path: .
+
+      - name: Download Desktop installer
+        uses: actions/download-artifact@v4
+        with:
+          name: desktop-installer
+          path: release-assets
+
+      - name: Download Android APK
+        if: needs.build-android.outputs.apk_signed == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: android-apk
+          path: release-assets
+
+      - name: Generate SHA-256 checksums & finalize notes
+        env:
+          APK_SIGNED: ${{ needs.build-android.outputs.apk_signed }}
+        run: |
+          (cd release-assets && sha256sum * > SHA256SUMS.txt)
+          cat release-assets/SHA256SUMS.txt
+          if [ "$APK_SIGNED" != "true" ]; then
+            printf '\n> **Android APK:** Unit tests passed, but the signed release APK was skipped because signing secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) are not yet configured in repository settings.\n' >> release_notes.md
+          fi
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: Resona ${{ needs.prepare.outputs.tag }}
+          body_path: release_notes.md
+          files: release-assets/*
+          draft: false
+          prerelease: false
+          generate_release_notes: false

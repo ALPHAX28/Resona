@@ -1,5 +1,6 @@
 param(
-    [switch]$SkipTests
+    [switch]$SkipTests,
+    [string]$Version = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -8,6 +9,17 @@ $Dist = Join-Path $Root "dist"
 $Staging = Join-Path $Dist "staging"
 $InstallerDir = Join-Path $Root "installer"
 $PythonRoot = (Get-Command python -ErrorAction Stop | Split-Path -Parent)
+
+if ([string]::IsNullOrWhiteSpace($Version)) {
+    $cargoToml = Get-Content (Join-Path $Root "Cargo.toml") -Raw
+    if ($cargoToml -match '(?m)^version\s*=\s*"([^"]+)"') {
+        $Version = $Matches[1]
+    } else {
+        $Version = "0.1.0"
+    }
+}
+$Version = $Version.TrimStart('v')
+$env:RESONA_VERSION = $Version
 
 Write-Host "==> 1. Stopping running Resona instances..."
 Stop-Process -Name "resona" -Force -ErrorAction SilentlyContinue
@@ -54,11 +66,14 @@ foreach ($dll in @("vcruntime140.dll", "vcruntime140_1.dll")) {
         Copy-Item $srcDll (Join-Path $Staging "python\$dll") -Force
     }
 }
-foreach ($pyFile in @("python.exe", "python3.dll", "python314.dll", "LICENSE.txt")) {
+foreach ($pyFile in @("python.exe", "python3.dll", "LICENSE.txt")) {
     $srcPy = Join-Path $PythonRoot $pyFile
     if (Test-Path $srcPy) {
         Copy-Item $srcPy (Join-Path $Staging "python\$pyFile") -Force
     }
+}
+Get-ChildItem -Path $PythonRoot -Filter "python3*.dll" -File | Where-Object { $_.Name -match '^python3\d+\.dll$' } | ForEach-Object {
+    Copy-Item $_.FullName (Join-Path $Staging "python\$($_.Name)") -Force
 }
 
 robocopy (Join-Path $PythonRoot "DLLs") (Join-Path $Staging "python\DLLs") /E /NFL /NDL /NJH /NJS /NC /NS /XF "tcl*.dll" "tk*.dll" "_tkinter*" "*.pdb" | Out-Null
@@ -86,13 +101,13 @@ Write-Host "==> 7. Compressing installer payload..."
 & (Join-Path $InstallerDir "target\release\pack-payload.exe") $Staging $Placeholder
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Host "==> 8. Building Resona-Setup-v0.1.0.exe..."
+Write-Host "==> 8. Building Resona-Setup-v$Version.exe..."
 Push-Location $InstallerDir
 cargo build --release --bin Resona-Setup --message-format=short
 if ($LASTEXITCODE -ne 0) { Pop-Location; exit $LASTEXITCODE }
 Pop-Location
 
-$OutExe = Join-Path $Dist "Resona-Setup-v0.1.0.exe"
+$OutExe = Join-Path $Dist "Resona-Setup-v$Version.exe"
 Copy-Item (Join-Path $InstallerDir "target\release\Resona-Setup.exe") $OutExe -Force
 Remove-Item $Staging -Recurse -Force -ErrorAction SilentlyContinue
 $sizeMb = [math]::Round((Get-Item $OutExe).Length / 1MB, 2)

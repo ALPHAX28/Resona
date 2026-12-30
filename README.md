@@ -8,6 +8,9 @@
 On-device library & playlists · Smart infinite queue · Synced lyrics · 5-band Equalizer · Sleep Timer · JSON backup & restore.
 
 <p>
+  <a href="https://github.com/ALPHAX28/Resona/actions/workflows/ci.yml?query=branch%3Amain"><img alt="Tests (main)" src="https://github.com/ALPHAX28/Resona/actions/workflows/ci.yml/badge.svg?branch=main" /></a>
+  <a href="https://github.com/ALPHAX28/Resona/actions/workflows/ci.yml?query=branch%3Adev"><img alt="Tests (dev)" src="https://github.com/ALPHAX28/Resona/actions/workflows/ci.yml/badge.svg?branch=dev" /></a>
+  <a href="https://github.com/ALPHAX28/Resona/actions/workflows/release.yml?query=branch%3Amain"><img alt="Release Build" src="https://github.com/ALPHAX28/Resona/actions/workflows/release.yml/badge.svg?branch=main" /></a>
   <a href="https://github.com/ALPHAX28/Resona/releases"><img alt="Releases" src="https://img.shields.io/github/v/release/ALPHAX28/Resona?style=flat-square&color=16E69D" /></a>
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20Android-0A0F1A?style=flat-square" />
   <img alt="Desktop Stack" src="https://img.shields.io/badge/desktop-Rust%20%2B%20GPUI%20Kit-DEA584?style=flat-square" />
@@ -163,8 +166,17 @@ cd android
 
 ## Branching & Contributing
 
-- **`main`** — Stable, release-ready snapshots tagged per platform (`desktop-v*`, `android-v*`).
-- **`dev`** — Active day-to-day development branch. Open pull requests against `dev`.
+- **`main`** — Release branch. Merging into `main` automatically runs [`.github/workflows/release.yml`](.github/workflows/release.yml) to compute the next SemVer tag (`vX.Y.Z`), run tests, build the Windows installer and signed Android APK (once signing secrets are configured), generate categorized release notes with `SHA256SUMS.txt`, and publish a GitHub Release.
+- **`dev`** — Active day-to-day development branch. Push all active changes and open pull requests against `dev`.
+
+### Automated Releases & Signing Secrets
+Every merge to `main` bumps the version from Conventional Commits (`!:` / `BREAKING CHANGE` → major, `feat:` → minor, everything else → patch; starting at `v1.0.0`), or you can trigger **Actions → Release Pipeline → Run workflow** with an explicit `version_override`.
+
+To enable automated signed Android APK publishing on GitHub Releases, add these repository secrets under **Settings → Secrets and variables → Actions**:
+- `ANDROID_KEYSTORE_BASE64` — Base64-encoded contents of your release `.jks` / `.keystore` file
+- `ANDROID_KEYSTORE_PASSWORD`
+- `ANDROID_KEY_ALIAS`
+- `ANDROID_KEY_PASSWORD`
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for local verification checks and PR guidelines.
 

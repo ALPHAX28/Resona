@@ -1,4 +1,5 @@
 fn main() {
+    println!("cargo:rerun-if-env-changed=RESONA_VERSION");
     #[cfg(target_os = "windows")]
     {
         let ico = "../assets/resona.ico";

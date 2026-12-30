@@ -18,7 +18,10 @@ use gpui_kit::{
 use winreg::{RegKey, enums::HKEY_CURRENT_USER};
 
 pub const APP_NAME: &str = "Resona";
-pub const APP_VERSION: &str = "0.1.0";
+pub const APP_VERSION: &str = match option_env!("RESONA_VERSION") {
+    Some(v) => v,
+    None => env!("CARGO_PKG_VERSION"),
+};
 pub const APP_PUBLISHER: &str = "Resona";
 pub const UNINSTALL_REG_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Resona";
 pub const UNINSTALL_EXE_NAME: &str = "Uninstall Resona.exe";
