@@ -336,30 +336,15 @@ impl AppConfig {
     }
 
     pub fn export_backup_to(&self, path: &std::path::Path) -> anyhow::Result<()> {
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let now_secs = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        let payload = ResonaBackupPayload {
-            format: "resona-backup".to_string(),
-            version: 1,
-            exported_at_epoch: now_secs,
-            config: self.clone(),
-        };
-        let json = serde_json::to_string_pretty(&payload)?;
-        std::fs::write(path, json)?;
-        Ok(())
+        crate::models::export_unified_backup_to(path, self, &TasteProfile::default())
     }
 
     pub fn import_backup_from(path: &std::path::Path) -> anyhow::Result<Self> {
-        let raw = std::fs::read_to_string(path)?;
-        if let Ok(payload) = serde_json::from_str::<ResonaBackupPayload>(&raw) {
-            return Ok(payload.config);
-        }
-        let cfg = serde_json::from_str::<Self>(&raw)?;
+        let (cfg, _) = crate::models::import_unified_backup_from(
+            path,
+            &Self::default(),
+            &TasteProfile::default(),
+        )?;
         Ok(cfg)
     }
 

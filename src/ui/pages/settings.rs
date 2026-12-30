@@ -514,7 +514,7 @@ pub fn render(
                             div()
                                 .text_size(px(12.5))
                                 .text_color(palette.text_muted)
-                                .child("Export playlists, likes, history & EQ settings to a .json file, or restore anytime."),
+                                .child("Save a cross-platform .json backup (Desktop & Android) with playlists, likes, history, taste & EQ settings."),
                         ),
                 )
                 .child(

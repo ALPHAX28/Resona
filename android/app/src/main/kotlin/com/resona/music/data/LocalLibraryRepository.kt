@@ -5,6 +5,8 @@ import com.resona.music.model.AppConfig
 import com.resona.music.model.LocalPlaylist
 import com.resona.music.model.MediaCardItem
 import com.resona.music.model.TrackItem
+import com.resona.music.model.decodeBackupIntoAppConfig
+import com.resona.music.model.encodeUnifiedBackupV2
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -313,11 +315,11 @@ class LocalLibraryRepository(private val context: Context) {
             .toList()
     }
 
-    fun exportBackupJson(): String = json.encodeToString(AppConfig.serializer(), _config.value)
+    fun exportBackupJson(): String = encodeUnifiedBackupV2(_config.value)
 
     suspend fun importBackupJson(raw: String): Result<AppConfig> = withContext(Dispatchers.IO) {
         runCatching {
-            val parsed = migrateLegacyProfile(json.decodeFromString<AppConfig>(raw))
+            val parsed = migrateLegacyProfile(decodeBackupIntoAppConfig(raw, _config.value))
             saveSync(parsed)
             parsed
         }

@@ -42,7 +42,7 @@ Pre-built binaries are published on the [GitHub Releases](https://github.com/ALP
 
 ### Shared Experience Across Desktop & Android
 - **Zero-Barrier On-Device Library:** Automatic local persistence for playlists, likes, saved albums, followed artists, saved podcasts, and listening history — no login wall required.
-- **Portable JSON Backups:** Export and import your full library, playlists, listening history, theme, and EQ settings as a `.json` file.
+- **Unified Cross-Platform Backups:** Export and import a single `resona-backup` v2 `.json` file across Windows Desktop and Android (preserving playlists, likes, history, taste/recommendation weights, and platform-specific extras) with backward compatibility for legacy v1 backups.
 - **Smart Infinite Queue:** Learns from tracks listened to past 5 seconds and penalizes quick skips. Automatically fetches ~15 ranked recommendations when nearing the end of the queue, scrolling the queue down, or pressing **Next** on the last track.
 - **Multi-Source Synced Lyrics:** Timestamped line-by-line auto-scrolling lyrics with seek-on-tap and LRCLIB fallback preserving original scripts (Hindi, Bengali, Malayalam, Tamil, Arabic, Japanese, Korean, etc.). Unavailable tracks show a clean retry state without shifting player controls.
 - **5-Band Equalizer & Bass Boost:** Live presets (`Flat`, `Bass Boost`, `Vocal Boost`, `Acoustic`, `Electronic`, `Late Night`), per-band gain tuning, and adjustable Bass Boost.

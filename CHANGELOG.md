@@ -2,6 +2,13 @@
 
 All notable changes to **Resona Desktop** and **Resona Android** are documented in this file.
 
+## Unreleased
+
+### Added
+- **Unified Cross-Platform Backups (`resona-backup` v2):** Shared `.json` backup envelope across Windows Desktop and Android covering library collections, playlists (normalized millisecond timestamps), settings, and taste/recommendation weights, while keeping platform-specific extras (`backdrop`, `volume`/EQ on Desktop; `backdrop`, `cache_limit_mb`, `persistent_slow_retry`, `profile`, `episode_progress_seconds` on Android) non-destructively scoped. Both platforms continue importing legacy Desktop v1 backups, raw Desktop `config.json`, and legacy Android raw camelCase saves.
+
+---
+
 ## Desktop — `desktop-v0.1.0`
 
 ### Added

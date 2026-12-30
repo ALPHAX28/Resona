@@ -2578,14 +2578,17 @@ impl PulseMusicApp {
             .or_else(dirs::document_dir)
             .unwrap_or_else(|| std::path::PathBuf::from("."));
         let cfg = self.config.clone();
+        let taste = self.taste_profile.clone();
         let rx = cx.prompt_for_new_path(&dir, Some("resona-backup.json"));
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(path))) = rx.await {
-                let write_res = smol::unblock(move || cfg.export_backup_to(&path)).await;
+                let write_res =
+                    smol::unblock(move || crate::models::export_unified_backup_to(&path, &cfg, &taste))
+                        .await;
                 let _ = this.update_in(cx, |app, window, cx| match write_res {
                     Ok(()) => app.toast(
                         NotificationType::Success,
-                        "Library & settings backup exported",
+                        "Cross-platform backup exported",
                         window,
                         cx,
                     ),
@@ -2602,6 +2605,8 @@ impl PulseMusicApp {
     }
 
     pub fn import_backup_interactive(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let current_cfg = self.config.clone();
+        let current_taste = self.taste_profile.clone();
         let rx = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
@@ -2612,13 +2617,18 @@ impl PulseMusicApp {
             if let Ok(Ok(Some(paths))) = rx.await
                 && let Some(path) = paths.into_iter().next()
             {
-                let load_res = smol::unblock(move || AppConfig::import_backup_from(&path)).await;
+                let load_res = smol::unblock(move || {
+                    crate::models::import_unified_backup_from(&path, &current_cfg, &current_taste)
+                })
+                .await;
                 let _ = this.update_in(cx, |app, window, cx| match load_res {
-                    Ok(mut imported) => {
+                    Ok((mut imported, imported_taste)) => {
                         let is_dark = imported.theme_mode.is_dark(system_is_dark(cx));
                         imported.dark_mode = is_dark;
                         app.config = imported;
                         app.config.save();
+                        app.taste_profile = imported_taste;
+                        app.taste_profile.save();
                         app.audio.set_eq(
                             app.config.eq_enabled,
                             app.config.eq_bands_db,

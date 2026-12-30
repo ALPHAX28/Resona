@@ -212,7 +212,7 @@ fun AccountSettingsScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Backup & Restore", color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                         Text(
-                            "Save a .json backup file to Downloads or Google Drive. After reinstalling Resona, tap Import Backup and pick that file to restore your likes, playlists & settings.",
+                            "Save a cross-platform .json backup file (works on Android & Desktop) to Downloads or Google Drive. Tap Import Backup anytime to restore your likes, playlists, history & settings.",
                             color = palette.textMuted,
                             fontSize = 12.sp,
                         )
