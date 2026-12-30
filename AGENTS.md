@@ -1,0 +1,23 @@
+---
+description: Local project-specific rules for Resona (keep docs synced with feature changes and maintain brand/UX consistency)
+---
+
+# Resona — Local Project Rules
+
+## 1. Keep Documentation in Sync With Every Feature Change
+Whenever you **add, change, or remove** a feature, setting, build command, dependency, platform target, or architectural component in Resona:
+- Automatically update [README.md](README.md) so feature lists, downloads, architecture diagrams, repository layout, and build commands stay accurate.
+- Update [CHANGELOG.md](CHANGELOG.md) under the active unreleased section or target platform version.
+- Update [CONTRIBUTING.md](CONTRIBUTING.md) or `.github/` templates whenever branch workflow, verification commands, or PR checklists change.
+- Do not leave outdated references to removed features or deprecated branding (`PulseMusic`) in documentation or user-facing UI.
+
+## 2. Branding & Repository Conventions
+- Refer to the project strictly as **Resona** in `README.md`, documentation, and user-facing UI — never use `PulseMusic`.
+- **Branches:** Active development goes on **`dev`**; **`main`** is reserved for releases (do not push or tag releases on `main` unless explicitly asked).
+- **Secrets & Artifacts:** Never commit `android/keystore/`, `android/keystore.properties`, `android/local.properties`, `.venv/`, `target/`, `build/`, `dist/`, `installer/payload.pmpak`, `.exe`, or `.apk` files.
+
+## 3. Core Resona UX & Platform Invariants
+- Keep library sync strictly on-device (no mandatory login/OAuth, no `@handle` strings) with `.json` backup export/import.
+- Never display play counts, view counts, subscriber counts, monthly listener stats, upstream service names, or codec/bitrate badges in user-facing UI.
+- Hide queue buttons on the currently active playing row, make every credited co-artist individually clickable, clear search input on reopen (preserving recent searches), lock Now Playing transport controls vertically while lyrics load/miss, and auto-fetch ~15 recommendations when pressing **Next** at the end of the queue.
+- Keep all Android SDK/AVD artifacts on `D:\Android`.
