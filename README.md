@@ -9,7 +9,6 @@ On-device library & playlists · Smart infinite queue · Synced lyrics · 5-band
 
 <p>
   <a href="https://github.com/ALPHAX28/Resona/actions/workflows/ci.yml?query=branch%3Amain"><img alt="Tests (main)" src="https://github.com/ALPHAX28/Resona/actions/workflows/ci.yml/badge.svg?branch=main" /></a>
-  <a href="https://github.com/ALPHAX28/Resona/actions/workflows/ci.yml?query=branch%3Adev"><img alt="Tests (dev)" src="https://github.com/ALPHAX28/Resona/actions/workflows/ci.yml/badge.svg?branch=dev" /></a>
   <a href="https://github.com/ALPHAX28/Resona/actions/workflows/release.yml?query=branch%3Amain"><img alt="Release Build" src="https://github.com/ALPHAX28/Resona/actions/workflows/release.yml/badge.svg?branch=main" /></a>
   <a href="https://github.com/ALPHAX28/Resona/releases"><img alt="Releases" src="https://img.shields.io/github/v/release/ALPHAX28/Resona?style=flat-square&color=16E69D" /></a>
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20Android-0A0F1A?style=flat-square" />

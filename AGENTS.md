@@ -14,7 +14,7 @@ Whenever you **add, change, or remove** a feature, setting, build command, depen
 
 ## 2. Branding & Repository Conventions
 - Refer to the project strictly as **Resona** in `README.md`, documentation, and user-facing UI — never use `PulseMusic`.
-- **Branches:** ALWAYS push active development strictly to **`dev`**. **NEVER merge or push to `main`** unless the user explicitly instructs you to merge/release to `main` in that turn. Merging to `main` triggers the automated GitHub Actions release pipeline (`.github/workflows/release.yml`), which auto-versions, builds, and publishes a new GitHub Release.
+- **Branches:** ALWAYS push active development strictly to **`dev`**. **NEVER merge or push to `main`** unless the user explicitly instructs you to merge/release to `main` in that turn. Pushes to `dev` do **not** run CI/CD (test and build `dev` locally). Merging to `main` triggers the automated test-gated GitHub Actions release pipeline (`.github/workflows/release.yml`) when workflows are enabled.
 - **Secrets & Artifacts:** Never commit `android/keystore/`, `android/keystore.properties`, `android/local.properties`, `.venv/`, `target/`, `build/`, `dist/`, `installer/payload.pmpak`, `.exe`, or `.apk` files.
 
 ## 3. Core Resona UX & Platform Invariants

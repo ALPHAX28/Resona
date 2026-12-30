@@ -21,7 +21,7 @@ When submitting changes, please keep these core design rules intact:
 
 ## Local Checks Before Opening a PR
 
-Always add or update relevant unit tests alongside feature changes or bug fixes, and periodically review coverage across all three suites (sidecar, Desktop Rust, and Android Kotlin). Every PR and merge to `main` is strictly gated by these suites in GitHub Actions.
+Always add or update relevant unit tests alongside feature changes or bug fixes, and periodically review coverage across all three suites (sidecar, Desktop Rust, and Android Kotlin). Development on `dev` is verified and built locally; merging/PRs to `main` run the test-gated GitHub Actions suites.
 
 ### Desktop & Sidecar
 ```powershell
