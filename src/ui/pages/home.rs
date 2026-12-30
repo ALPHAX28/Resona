@@ -784,7 +784,6 @@ pub fn render(
                     |(rank_ix, tr)| {
                         let play_tr = tr.clone();
                         let q_click = queue_ctx.clone();
-                        let thumb = tr.thumbnail_url.clone().unwrap_or_default();
                         h_flex()
                             .id((col_id, rank_ix))
                             .w_full()

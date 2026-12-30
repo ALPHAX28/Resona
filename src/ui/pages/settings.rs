@@ -528,9 +528,9 @@ pub fn render(
             "set-auto-update",
             "Auto-Update",
             if crate::services::updater::is_release_build() {
-                "Download updates automatically"
+                format!("Version v{} · Download updates automatically", crate::services::updater::current_version())
             } else {
-                "Dev build — release checks off"
+                format!("Version v{} · Dev build — release checks off", crate::services::updater::current_version())
             },
             app.config.auto_update,
             palette,
@@ -698,7 +698,7 @@ pub fn render(
 fn setting_switch(
     id: &'static str,
     title: &'static str,
-    subtitle: &'static str,
+    subtitle: impl Into<SharedString>,
     checked: bool,
     palette: GlassPalette,
     on_click: impl Fn(&bool, &mut Window, &mut App) + 'static,
@@ -725,7 +725,7 @@ fn setting_switch(
                     div()
                         .text_size(px(12.5))
                         .text_color(palette.text_muted)
-                        .child(subtitle),
+                        .child(subtitle.into()),
                 ),
         )
         .child(Switch::new(id).checked(checked).on_click(on_click))

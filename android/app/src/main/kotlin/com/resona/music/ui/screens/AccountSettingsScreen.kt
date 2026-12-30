@@ -59,6 +59,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.resona.music.BuildConfig
 import com.resona.music.model.AppConfig
 import com.resona.music.model.AppThemeMode
 import com.resona.music.model.AudioQualityPref
@@ -342,7 +343,19 @@ fun AccountSettingsScreen(
         item(key = "set-updates") {
             GlassCard {
                 Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Updates", color = palette.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Updates", color = palette.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            "v${BuildConfig.VERSION_NAME}",
+                            color = palette.textMuted,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
                     SettingToggleRow(
                         title = "Auto-Update",
                         subtitle = if (ResonaUpdater.isReleaseBuild) {
@@ -454,7 +467,11 @@ fun AccountSettingsScreen(
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column {
                             Text("Downloads", color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                            Text("${"%.1f".format(downloadsMb)} MB · $downloadsCount songs", color = palette.textMuted, fontSize = 12.sp)
+                            Text(
+                                "${"%.1f".format(downloadsMb)} MB · $downloadsCount ${if (downloadsCount == 1) "song" else "songs"}",
+                                color = palette.textMuted,
+                                fontSize = 12.sp,
+                            )
                         }
                         FrostedPillButton("Clear", leadingIcon = Icons.Rounded.DeleteOutline) {
                             onClearDownloads()

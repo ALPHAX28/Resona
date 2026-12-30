@@ -70,6 +70,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -91,6 +92,8 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -672,12 +675,26 @@ fun SegmentedGlassTabs(
         return
     }
 
+    val scrollState = rememberScrollState()
+    val tabBounds = remember(labels.size) { mutableStateMapOf<Int, Pair<Int, Int>>() }
+    var viewportWidthPx by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(selectedIndex, tabBounds[selectedIndex], viewportWidthPx, scrollState.maxValue) {
+        val (left, width) = tabBounds[selectedIndex] ?: return@LaunchedEffect
+        if (viewportWidthPx <= 0 || scrollState.maxValue <= 0) return@LaunchedEffect
+        val target = (left + width / 2 - viewportWidthPx / 2).coerceIn(0, scrollState.maxValue)
+        if (kotlin.math.abs(scrollState.value - target) > 4) {
+            scrollState.animateScrollTo(target)
+        }
+    }
+
     Row(
         modifier = modifier
-            .horizontalScroll(rememberScrollState())
+            .onGloballyPositioned { viewportWidthPx = it.size.width }
             .clip(CircleShape)
             .background(palette.pillBg)
             .border(0.8.dp, palette.subtleBorder, CircleShape)
+            .horizontalScroll(scrollState)
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -696,6 +713,9 @@ fun SegmentedGlassTabs(
             )
             Box(
                 modifier = Modifier
+                    .onGloballyPositioned { coords ->
+                        tabBounds[idx] = coords.positionInParent().x.toInt() to coords.size.width
+                    }
                     .clip(CircleShape)
                     .background(bg)
                     .clickable { onSelect(idx) }
