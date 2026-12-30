@@ -87,7 +87,7 @@ fun AccountSettingsScreen(
     onSetAudioQuality: (AudioQualityPref) -> Unit,
     onSetPrefetch: (Boolean) -> Unit,
     onSetAutoplayRadio: (Boolean) -> Unit,
-    onSetPersistentRetry: (Boolean) -> Unit,
+    onSetAllowExplicit: (Boolean) -> Unit = {},
     onOpenEqualizer: () -> Unit,
     onOpenSleepTimer: () -> Unit,
     onExportJson: () -> String,
@@ -95,6 +95,9 @@ fun AccountSettingsScreen(
     onShowToast: (String) -> Unit,
     onClearAudioCache: () -> Unit,
     onClearImageCache: () -> Unit,
+    downloadsMb: Float = 0f,
+    downloadsCount: Int = 0,
+    onClearDownloads: () -> Unit = {},
 ) {
     val palette = currentGlassPalette()
     val context = LocalContext.current
@@ -200,7 +203,7 @@ fun AccountSettingsScreen(
                     }
 
                     Text(
-                        "Your library syncs automatically on-device as you listen and save music — zero login barrier required.",
+                        "Library syncs locally on this device.",
                         color = palette.textMuted,
                         fontSize = 12.5.sp,
                     )
@@ -303,25 +306,25 @@ fun AccountSettingsScreen(
                         onSelect = { idx -> onSetAudioQuality(AudioQualityPref.entries[idx]) },
                     )
                     SettingToggleRow(
-                        title = "Pre-fetch Next Track Stream",
-                        subtitle = "Resolve upcoming queue track early for instant skips",
+                        title = "Pre-fetch Next Track",
+                        subtitle = "Prepare upcoming track for faster skips",
                         checked = config.prefetchNextTrack,
                         onCheckedChange = onSetPrefetch,
                     )
                     SettingToggleRow(
-                        title = "Autoplay Smart Recommendations",
-                        subtitle = "Queue similar music automatically based on your listening",
+                        title = "Autoplay Recommendations",
+                        subtitle = "Queue similar tracks automatically",
                         checked = config.autoplayRadio,
                         onCheckedChange = onSetAutoplayRadio,
                     )
                     SettingToggleRow(
-                        title = "Persistent Slow-Network Retry",
-                        subtitle = "Keep retrying artwork & stream recovery automatically",
-                        checked = config.persistentSlowRetry,
-                        onCheckedChange = onSetPersistentRetry,
+                        title = "Allow Explicit Content",
+                        subtitle = "Show explicit tracks in search and radio",
+                        checked = config.allowExplicit,
+                        onCheckedChange = onSetAllowExplicit,
                     )
                     HorizontalDivider(color = palette.subtleBorder)
-                    SettingActionRow("Built-in Equalizer", "Tune bass boost & acoustic bands", Icons.Rounded.GraphicEq, onOpenEqualizer)
+                    SettingActionRow("Equalizer", "Tune presets and bass boost", Icons.Rounded.GraphicEq, onOpenEqualizer)
                     SettingActionRow("Sleep Timer", "Auto-pause playback after countdown", Icons.Rounded.Timer, onOpenSleepTimer)
                 }
             }
@@ -356,8 +359,23 @@ fun AccountSettingsScreen(
                     HorizontalDivider(color = palette.subtleBorder)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column {
-                            Text("Recently Played History", color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                            Text("${config.recentlyPlayed.size} entries", color = palette.textMuted, fontSize = 12.sp)
+                            Text("Downloads", color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Text("${"%.1f".format(downloadsMb)} MB · $downloadsCount songs", color = palette.textMuted, fontSize = 12.sp)
+                        }
+                        FrostedPillButton("Clear", leadingIcon = Icons.Rounded.DeleteOutline) {
+                            onClearDownloads()
+                            cacheRefreshTick++
+                        }
+                    }
+                    HorizontalDivider(color = palette.subtleBorder)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column {
+                            Text("Playback History", color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                            "${config.recentlyPlayed.size} ${if (config.recentlyPlayed.size == 1) "entry" else "entries"}",
+                            color = palette.textMuted,
+                            fontSize = 12.sp,
+                        )
                         }
                         FrostedPillButton("Clear", leadingIcon = Icons.Rounded.DeleteOutline, onClick = onClearRecent)
                     }

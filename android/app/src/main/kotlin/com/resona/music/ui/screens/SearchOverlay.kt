@@ -90,6 +90,7 @@ fun SearchOverlay(
     onEnqueueTrack: (TrackItem) -> Unit,
     onTrackMore: (TrackItem) -> Unit,
     onOpenCard: (MediaCardItem) -> Unit,
+    onOpenMood: (String) -> Unit = onSelectRecent,
 ) {
     val palette = currentGlassPalette()
     val showResults = query.trim().isNotEmpty()
@@ -190,7 +191,7 @@ fun SearchOverlay(
                                 pair.forEach { mood ->
                                     MoodVisualTile(
                                         mood = mood,
-                                        onClick = { onSelectRecent("${mood.title} music") },
+                                        onClick = { onOpenMood(mood.title) },
                                         modifier = Modifier.weight(1f),
                                     )
                                 }

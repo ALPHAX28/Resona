@@ -30,6 +30,8 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -106,7 +108,10 @@ fun ResonaModalHost(
     onAddToPlaylist: (LocalPlaylist, TrackItem) -> Unit,
     onCreatePlaylist: (String, String?, TrackItem?) -> Unit,
     onSetSleepTimer: (Int?) -> Unit,
-    onOpenExternalEqualizer: () -> Unit = {},
+    downloadedIds: Set<String> = emptySet(),
+    downloadingIds: Set<String> = emptySet(),
+    onToggleDownload: (TrackItem) -> Unit = {},
+    onFetchArtistPreview: suspend (ArtistRef) -> ArtistDetailData? = { null },
 ) {
     val palette = currentGlassPalette()
     if (sheet == null) return
@@ -171,6 +176,21 @@ fun ResonaModalHost(
                     SheetActionRow("Add to Playlist", Icons.AutoMirrored.Rounded.PlaylistAdd) {
                         onSwitchSheet(ActiveBottomSheet.AddToPlaylist(t))
                     }
+                    val isDl = t.videoId in downloadedIds
+                    val isDlBusy = t.videoId in downloadingIds
+                    SheetActionRow(
+                        label = when {
+                            isDlBusy -> "Downloading..."
+                            isDl -> "Remove Download"
+                            else -> "Download"
+                        },
+                        icon = if (isDl) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
+                    ) {
+                        if (!isDlBusy) {
+                            onToggleDownload(t)
+                            onDismiss()
+                        }
+                    }
                     val distinctArtists = t.artists.filter { it.name.isNotBlank() }.distinctBy { it.name.lowercase() }
                     distinctArtists.take(4).forEach { art ->
                         SheetActionRow("Go to ${art.name}", Icons.Rounded.Person) {
@@ -223,10 +243,35 @@ fun ResonaModalHost(
 
                 is ActiveBottomSheet.SongInfo -> {
                     val t = sheet.track
-                    val matchingArtistInfo = nowPlayingArtistInfo?.takeIf {
-                        playback.activeTrack?.videoId == t.videoId ||
-                            t.artists.any { a -> a.id == it.channelId || a.name.equals(it.name, ignoreCase = true) }
+                    val artists = remember(t.videoId, t.artists) {
+                        t.artists.filter { it.name.isNotBlank() }.distinctBy { it.name.lowercase() }
                     }
+                    var selectedArtist by remember(t.videoId) { mutableStateOf(artists.firstOrNull()) }
+                    var previewArtistInfo by remember(t.videoId) {
+                        mutableStateOf(
+                            nowPlayingArtistInfo?.takeIf { info ->
+                                val first = artists.firstOrNull()
+                                first != null && (first.id == info.channelId || first.name.equals(info.name, ignoreCase = true))
+                            },
+                        )
+                    }
+                    var previewLoading by remember(t.videoId) { mutableStateOf(false) }
+
+                    androidx.compose.runtime.LaunchedEffect(selectedArtist?.id, selectedArtist?.name) {
+                        val art = selectedArtist ?: return@LaunchedEffect
+                        val matchesActive = nowPlayingArtistInfo?.takeIf { info ->
+                            art.id == info.channelId || art.name.equals(info.name, ignoreCase = true)
+                        }
+                        if (matchesActive != null) {
+                            previewArtistInfo = matchesActive
+                            previewLoading = false
+                            return@LaunchedEffect
+                        }
+                        previewLoading = true
+                        previewArtistInfo = onFetchArtistPreview(art)
+                        previewLoading = false
+                    }
+
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -254,7 +299,6 @@ fun ResonaModalHost(
                             }
                         }
 
-                        val artists = t.artists.filter { it.name.isNotBlank() }.distinctBy { it.name.lowercase() }
                         if (artists.isNotEmpty()) {
                             HorizontalDivider(color = palette.subtleBorder)
                             Text("Artists", color = palette.textPrimary, fontSize = 15.5.sp, fontWeight = FontWeight.ExtraBold)
@@ -263,20 +307,21 @@ fun ResonaModalHost(
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 artists.forEach { art ->
+                                    val isSel = art == selectedArtist
                                     FrostedPillButton(
                                         text = art.name,
                                         leadingIcon = Icons.Rounded.Person,
-                                        primary = art == artists.first(),
+                                        primary = isSel,
                                         compact = true,
                                     ) {
-                                        onDismiss()
-                                        onOpenArtistRef(art)
+                                        selectedArtist = art
                                     }
                                 }
                             }
                         }
 
-                        if (matchingArtistInfo != null) {
+                        val activeArtist = selectedArtist
+                        if (activeArtist != null) {
                             HorizontalDivider(color = palette.subtleBorder)
                             Text("About Artist", color = palette.textPrimary, fontSize = 15.5.sp, fontWeight = FontWeight.ExtraBold)
                             Row(
@@ -284,30 +329,41 @@ fun ResonaModalHost(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 ResonaArtwork(
-                                    url = matchingArtistInfo.thumbnailUrl ?: t.thumbnailUrl,
-                                    contentDescription = matchingArtistInfo.name,
+                                    url = previewArtistInfo?.thumbnailUrl ?: t.thumbnailUrl,
+                                    contentDescription = previewArtistInfo?.name ?: activeArtist.name,
                                     circle = true,
                                     networkMonitor = networkMonitor,
                                     modifier = Modifier.size(50.dp),
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(matchingArtistInfo.name, color = palette.textPrimary, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
-                                    matchingArtistInfo.subscribers?.takeIf { it.isNotBlank() }?.let {
-                                        Text(it, color = palette.textMuted, fontSize = 12.sp)
-                                    }
+                                    Text(
+                                        previewArtistInfo?.name ?: activeArtist.name,
+                                        color = palette.textPrimary,
+                                        fontSize = 15.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
                                 }
                                 FrostedPillButton("Profile", primary = true, compact = true) {
                                     onDismiss()
-                                    onOpenArtist(matchingArtistInfo.channelId)
+                                    val targetId = previewArtistInfo?.channelId ?: activeArtist.id
+                                    if (!targetId.isNullOrBlank()) {
+                                        onOpenArtist(targetId)
+                                    } else {
+                                        onOpenArtistRef(activeArtist)
+                                    }
                                 }
                             }
-                            matchingArtistInfo.description?.trim()?.takeIf { it.isNotEmpty() }?.let { bio ->
-                                Text(
-                                    text = bio,
-                                    color = palette.textMuted,
-                                    fontSize = 13.sp,
-                                    lineHeight = 19.sp,
-                                )
+                            if (previewLoading && previewArtistInfo == null) {
+                                Text("Loading artist info...", color = palette.textMuted, fontSize = 12.5.sp)
+                            } else {
+                                previewArtistInfo?.description?.trim()?.takeIf { it.isNotEmpty() }?.let { bio ->
+                                    Text(
+                                        text = bio,
+                                        color = palette.textMuted,
+                                        fontSize = 13.sp,
+                                        lineHeight = 19.sp,
+                                    )
+                                }
                             }
                         }
                     }
@@ -637,15 +693,11 @@ fun ResonaModalHost(
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.Start,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             FrostedPillButton("Reset Flat", compact = true) {
                                 ResonaAudioDsp.selectPreset("Flat")
-                            }
-                            FrostedPillButton("System Audio Panel", leadingIcon = Icons.Rounded.Tune, compact = true) {
-                                onDismiss()
-                                onOpenExternalEqualizer()
                             }
                         }
                     }

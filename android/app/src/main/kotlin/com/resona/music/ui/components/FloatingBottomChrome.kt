@@ -139,7 +139,7 @@ fun FloatingBottomDock(
                         color = palette.warning,
                     )
                     Text(
-                        text = "Reconnecting stream & artwork...",
+                        text = "Reconnecting",
                         color = palette.textPrimary,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Medium,
@@ -347,7 +347,7 @@ fun MiniPlayerPill(
                 )
                 Text(
                     text = if (playback.status == StreamLoadStatus.RETRYING_SLOW_NETWORK) {
-                        "Reconnecting · ${track.artistLine()}"
+                        "Reconnecting"
                     } else track.artistLine(),
                     color = palette.textMuted,
                     fontSize = 11.5.sp,

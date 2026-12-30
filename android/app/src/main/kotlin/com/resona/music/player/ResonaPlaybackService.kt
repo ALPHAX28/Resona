@@ -41,8 +41,18 @@ import com.resona.music.model.EqualizerState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import com.resona.music.data.sortIpv6First
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+import okhttp3.Dns
 import okhttp3.OkHttpClient
 import java.io.File
+import java.net.InetAddress
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -165,19 +175,111 @@ object ResonaAudioDsp {
 
 @OptIn(UnstableApi::class)
 object ResonaAudioCache {
+    const val TEN_DAYS_MS = 10L * 24L * 60L * 60L * 1000L
+
     @Volatile
     private var instance: SimpleCache? = null
+    private val metaLock = Any()
+    private val json = Json { ignoreUnknownKeys = true }
 
     fun cacheDir(context: Context): File = File(context.cacheDir, "resona_audio_cache").apply { mkdirs() }
+    private fun timestampsFile(context: Context): File = File(context.filesDir, "audio_cache_timestamps.json")
 
     fun get(context: Context): SimpleCache {
         return instance ?: synchronized(this) {
             instance ?: SimpleCache(
                 cacheDir(context),
-                LeastRecentlyUsedCacheEvictor(512L * 1024L * 1024L),
+                LeastRecentlyUsedCacheEvictor(768L * 1024L * 1024L),
                 StandaloneDatabaseProvider(context),
             ).also { instance = it }
         }
+    }
+
+    private fun readTimestampsLocked(context: Context): MutableMap<String, Long> {
+        val file = timestampsFile(context)
+        if (!file.isFile) return mutableMapOf()
+        return runCatching {
+            val obj = json.parseToJsonElement(file.readText()).jsonObject
+            obj.entries.mapNotNull { (k, v) -> v.jsonPrimitive.longOrNull?.let { k to it } }.toMap().toMutableMap()
+        }.getOrDefault(mutableMapOf())
+    }
+
+    private fun writeTimestampsLocked(context: Context, map: Map<String, Long>) {
+        runCatching {
+            val file = timestampsFile(context)
+            val tmp = File(file.parentFile, "${file.name}.tmp")
+            val payload = buildJsonObject {
+                map.forEach { (k, v) -> put(k, v) }
+            }.toString()
+            tmp.writeText(payload)
+            if (!tmp.renameTo(file)) {
+                file.writeText(payload)
+                tmp.delete()
+            }
+        }
+    }
+
+    fun touch(context: Context, videoId: String, nowMs: Long = System.currentTimeMillis()) {
+        if (videoId.isBlank()) return
+        synchronized(metaLock) {
+            val map = readTimestampsLocked(context)
+            map[videoId] = nowMs
+            writeTimestampsLocked(context, map)
+        }
+    }
+
+    fun hasCachedData(context: Context, videoId: String): Boolean {
+        if (videoId.isBlank()) return false
+        return runCatching {
+            val sc = get(context)
+            val spans = sc.getCachedSpans(videoId)
+            spans.any { it.isCached && it.length > 0L }
+        }.getOrDefault(false)
+    }
+
+    /** Removes cached (non-downloaded) audio entries unplayed for more than 10 days. */
+    fun evictExpired(
+        context: Context,
+        protectedIds: Set<String> = emptySet(),
+        nowMs: Long = System.currentTimeMillis(),
+        maxAgeMs: Long = TEN_DAYS_MS,
+    ): Int {
+        var evicted = 0
+        runCatching {
+            val sc = get(context)
+            val expiredKeys = mutableListOf<String>()
+            synchronized(metaLock) {
+                val map = readTimestampsLocked(context)
+                val allKeys = sc.keys.toList()
+                var dirty = false
+                allKeys.forEach { key ->
+                    if (key in protectedIds) {
+                        map[key] = nowMs
+                        dirty = true
+                        return@forEach
+                    }
+                    val lastPlayed = map[key]
+                    if (lastPlayed == null) {
+                        map[key] = nowMs
+                        dirty = true
+                    } else if (nowMs - lastPlayed > maxAgeMs) {
+                        expiredKeys += key
+                        map.remove(key)
+                        dirty = true
+                    }
+                }
+                map.keys.toList().filter { it !in allKeys && it !in protectedIds }.forEach {
+                    map.remove(it)
+                    dirty = true
+                }
+                if (dirty) writeTimestampsLocked(context, map)
+            }
+            expiredKeys.forEach { key ->
+                runCatching { sc.removeResource(key) }
+                evicted++
+            }
+        }
+        return evicted
     }
 
     fun cacheSizeBytes(context: Context): Long {
@@ -190,6 +292,9 @@ object ResonaAudioCache {
             instance?.let { sc ->
                 sc.keys.toList().forEach { key -> sc.removeResource(key) }
             } ?: cacheDir(context).deleteRecursively()
+            synchronized(metaLock) {
+                timestampsFile(context).delete()
+            }
         }
     }
 }
@@ -226,6 +331,10 @@ class ResonaPlaybackService : MediaSessionService() {
         super.onCreate()
 
         val httpClient = OkHttpClient.Builder()
+            .dns(object : Dns {
+                override fun lookup(hostname: String): List<InetAddress> =
+                    sortIpv6First(Dns.SYSTEM.lookup(hostname))
+            })
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)

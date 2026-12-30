@@ -108,6 +108,8 @@ pub struct BackupSettingsV2 {
     pub prefetch_next_track: bool,
     #[serde(default = "default_true")]
     pub autoplay_radio: bool,
+    #[serde(default = "default_true")]
+    pub allow_explicit: bool,
     #[serde(default = "default_audio_quality_str")]
     pub audio_quality: String,
     #[serde(default = "default_country_code")]
@@ -121,6 +123,7 @@ impl Default for BackupSettingsV2 {
             dynamic_album_accent: true,
             prefetch_next_track: true,
             autoplay_radio: true,
+            allow_explicit: true,
             audio_quality: default_audio_quality_str(),
             country_code: default_country_code(),
         }
@@ -555,6 +558,7 @@ pub fn build_unified_backup_v2(cfg: &AppConfig, taste: &TasteProfile) -> Unified
             dynamic_album_accent: cfg.dynamic_album_accent,
             prefetch_next_track: cfg.prefetch_next_track,
             autoplay_radio: cfg.autoplay_radio,
+            allow_explicit: cfg.allow_explicit,
             audio_quality: audio_quality_to_canonical(cfg.audio_quality),
             country_code: cfg.country_code.clone(),
         },
@@ -597,11 +601,16 @@ pub fn export_unified_backup_to(
     Ok(())
 }
 
+pub const MAX_BACKUP_BYTES: usize = 25 * 1024 * 1024;
+
 pub fn import_unified_backup_json(
     raw: &str,
     current_cfg: &AppConfig,
     current_taste: &TasteProfile,
 ) -> Result<(AppConfig, TasteProfile)> {
+    if raw.len() > MAX_BACKUP_BYTES {
+        return Err(anyhow!("Backup file exceeds maximum allowed size (25 MB)"));
+    }
     let val: Value = serde_json::from_str(raw).context("Invalid JSON backup file")?;
     let obj = val
         .as_object()
@@ -642,6 +651,7 @@ pub fn import_unified_backup_json(
             dynamic_album_accent: payload.settings.dynamic_album_accent,
             prefetch_next_track: payload.settings.prefetch_next_track,
             autoplay_radio: payload.settings.autoplay_radio,
+            allow_explicit: payload.settings.allow_explicit,
             audio_quality,
             volume: current_cfg.volume,
             country_code,
@@ -739,6 +749,7 @@ pub fn import_unified_backup_json(
             dynamic_album_accent: legacy.dynamic_album_accent,
             prefetch_next_track: legacy.prefetch_next_track,
             autoplay_radio: legacy.autoplay_radio,
+            allow_explicit: current_cfg.allow_explicit,
             audio_quality,
             volume: current_cfg.volume,
             country_code,
@@ -1048,5 +1059,16 @@ mod tests {
         // Reject unrecognized JSON objects
         assert!(import_unified_backup_json(r#"{"foo":"bar"}"#, &current, &current_taste).is_err());
         assert!(import_unified_backup_json("[]", &current, &current_taste).is_err());
+
+        // Round-trip allow_explicit = false
+        let mut exp_cfg = current.clone();
+        exp_cfg.allow_explicit = false;
+        let exp_json = export_unified_backup_json(&exp_cfg, &current_taste).unwrap();
+        let (exp_loaded, _) = import_unified_backup_json(&exp_json, &current, &current_taste).unwrap();
+        assert!(!exp_loaded.allow_explicit);
+
+        // Reject oversized backup payloads (> 25 MB)
+        let oversized = " ".repeat(MAX_BACKUP_BYTES + 1);
+        assert!(import_unified_backup_json(&oversized, &current, &current_taste).is_err());
     }
 }

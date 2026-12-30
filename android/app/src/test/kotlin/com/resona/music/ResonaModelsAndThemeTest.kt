@@ -15,6 +15,9 @@ import com.resona.music.model.LyricsData
 import com.resona.music.model.RepeatMode
 import com.resona.music.model.TrackItem
 import com.resona.music.model.formatDurationMs
+import com.resona.music.model.isSafeHttpsUrl
+import com.resona.music.model.isValidVideoId
+import com.resona.music.model.stripPlayStatsText
 import com.resona.music.ui.theme.ResonaWaveMint
 import com.resona.music.ui.theme.buildGlassPalette
 import org.junit.Assert.assertEquals
@@ -109,5 +112,19 @@ class ResonaModelsAndThemeTest {
         val extracted = extractVisitorDataFromSwJs(sample, Json { ignoreUnknownKeys = true })
         assertEquals("CgtTestVisitor123", extracted)
         assertEquals(null, extractVisitorDataFromSwJs("invalid json", Json))
+    }
+
+    @Test
+    fun statsScrubbingAndSecurityValidatorsWork() {
+        assertEquals("Sohail Sen", stripPlayStatsText("Sohail Sen · 92.5M monthly audience"))
+        assertEquals("Vishal Dadlani", stripPlayStatsText("Vishal Dadlani • 109K subscribers"))
+        assertEquals("", stripPlayStatsText("113M monthly audience"))
+        assertTrue(isValidVideoId("XPDec1vxj6s"))
+        assertFalse(isValidVideoId("../secret"))
+        assertFalse(isValidVideoId("a/b"))
+        assertTrue(isSafeHttpsUrl("https://rr1.googlevideo.com/videoplayback?id=1"))
+        assertFalse(isSafeHttpsUrl("http://insecure.example.com/audio.m4a"))
+        assertFalse(isSafeHttpsUrl("file:///etc/passwd"))
+        assertFalse(isSafeHttpsUrl("https://ok.com\r\nInjected: bad"))
     }
 }

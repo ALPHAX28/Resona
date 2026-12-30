@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -64,6 +65,7 @@ import com.resona.music.model.ExploreData
 import com.resona.music.model.MediaCardItem
 import com.resona.music.model.MoodItem
 import com.resona.music.model.TrackItem
+import com.resona.music.ui.components.FrostedPillButton
 import com.resona.music.ui.components.MediaGridCard
 import com.resona.music.ui.components.PageBackPill
 import com.resona.music.ui.components.ResonaArtwork
@@ -468,51 +470,134 @@ fun MoodPlaylistsScreen(
     bottomPadding: Dp,
     onBack: () -> Unit,
     onOpenCard: (MediaCardItem) -> Unit,
+    activeVideoId: String? = null,
+    isBuffering: Boolean = false,
+    onPlayTrack: (TrackItem, List<TrackItem>?) -> Unit = { _, _ -> },
+    onEnqueueTrack: (TrackItem) -> Unit = {},
+    onTrackMore: (TrackItem) -> Unit = {},
 ) {
     val palette = currentGlassPalette()
     val cols = if (isCompactWidth) 2 else 4
-    val allCards = shelves.flatMap { it.items }
+    val (_, accent, defaultSub) = moodIconAndColor(title)
+    val trackShelves = shelves.filter { it.tracks.isNotEmpty() }
+    val cardShelves = shelves.filter { it.items.isNotEmpty() }
+    val heroTracks = trackShelves.firstOrNull()?.tracks.orEmpty()
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(bottom = bottomPadding + 18.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        item { PageBackPill(onBack = onBack) }
-        item {
-            Text(
-                text = title,
-                color = palette.textPrimary,
-                fontSize = 26.sp,
-                fontWeight = FontWeight.ExtraBold,
-            )
+        item(key = "mood-hero") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(accent.copy(alpha = if (palette.isDark) 0.30f else 0.18f), Color.Transparent),
+                        ),
+                    )
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                PageBackPill(onBack = onBack)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = title,
+                        color = palette.textPrimary,
+                        fontSize = 30.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                    Text(
+                        text = defaultSub,
+                        color = palette.textMuted,
+                        fontSize = 13.5.sp,
+                    )
+                }
+                if (heroTracks.isNotEmpty()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        FrostedPillButton(
+                            text = "Play All",
+                            leadingIcon = Icons.Rounded.PlayArrow,
+                            primary = true,
+                            onClick = { onPlayTrack(heroTracks.first(), heroTracks) },
+                        )
+                        FrostedPillButton(
+                            text = "Shuffle",
+                            leadingIcon = Icons.Rounded.Shuffle,
+                            onClick = {
+                                val sh = heroTracks.shuffled()
+                                onPlayTrack(sh.first(), sh)
+                            },
+                        )
+                    }
+                }
+            }
         }
-        if (isLoading && allCards.isEmpty()) {
-            items(3) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ShimmerBox(modifier = Modifier.weight(1f).height(175.dp))
-                    ShimmerBox(modifier = Modifier.weight(1f).height(175.dp))
+        if (isLoading && shelves.isEmpty()) {
+            item {
+                Column(modifier = Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    repeat(4) { ShimmerBox(modifier = Modifier.fillMaxWidth().height(60.dp)) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        ShimmerBox(modifier = Modifier.weight(1f).height(175.dp))
+                        ShimmerBox(modifier = Modifier.weight(1f).height(175.dp))
+                    }
                 }
             }
         } else {
-            val rows = allCards.chunked(cols)
-            items(rows) { row ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    row.forEach { card ->
-                        MediaGridCard(
-                            card = card,
+            trackShelves.forEachIndexed { sIdx, shelf ->
+                item(key = "mood-tr-hdr-$sIdx") {
+                    Text(
+                        text = shelf.title.ifBlank { "Top Tracks" },
+                        color = palette.textPrimary,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                }
+                items(shelf.tracks.take(20), key = { "mt_${sIdx}_${it.videoId}" }) { track ->
+                    Box(modifier = Modifier.padding(horizontal = 8.dp)) {
+                        TrackRowItem(
+                            track = track,
+                            isActive = track.videoId == activeVideoId,
+                            isBuffering = isBuffering,
                             networkMonitor = networkMonitor,
-                            onClick = { onOpenCard(card) },
-                            modifier = Modifier.weight(1f),
+                            onPlay = { onPlayTrack(track, shelf.tracks) },
+                            onAddQueue = { onEnqueueTrack(track) },
+                            onMore = { onTrackMore(track) },
                         )
                     }
-                    repeat(cols - row.size) { Spacer(modifier = Modifier.weight(1f)) }
+                }
+            }
+            cardShelves.forEachIndexed { sIdx, shelf ->
+                item(key = "mood-card-hdr-$sIdx") {
+                    Text(
+                        text = shelf.title.ifBlank { "Collections" },
+                        color = palette.textPrimary,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                }
+                items(shelf.items.chunked(cols)) { row ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        row.forEach { card ->
+                            MediaGridCard(
+                                card = card,
+                                networkMonitor = networkMonitor,
+                                onClick = { onOpenCard(card) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        repeat(cols - row.size) { Spacer(modifier = Modifier.weight(1f)) }
+                    }
                 }
             }
         }
-        item { Spacer(modifier = Modifier.height(bottomPadding)) }
     }
 }

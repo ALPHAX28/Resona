@@ -43,13 +43,14 @@ Pre-built binaries are published on the [GitHub Releases](https://github.com/ALP
 ## Features
 
 ### Shared Experience Across Desktop & Android
-- **Zero-Barrier On-Device Library:** Automatic local persistence for playlists, likes, saved albums, followed artists, saved podcasts, and listening history — no login wall required.
-- **Unified Cross-Platform Backups:** Export and import a single `resona-backup` v2 `.json` file across Windows Desktop and Android (preserving playlists, likes, history, taste/recommendation weights, and platform-specific extras) with backward compatibility for legacy v1 backups.
-- **Smart Infinite Queue:** Learns from tracks listened to past 5 seconds and penalizes quick skips. Automatically fetches ~15 ranked recommendations when nearing the end of the queue, scrolling the queue down, or pressing **Next** on the last track.
+- **Zero-Barrier On-Device Library & Offline Downloads:** Automatic local persistence for playlists, likes, saved albums, followed artists, saved podcasts, and unified listening history — no login wall required. Save individual tracks permanently inside **`Library → Downloads`** (isolated from the 10-day auto-evicting playback cache) for reliable offline listening.
+- **Unified Cross-Platform Backups:** Export and import a single `resona-backup` v2 `.json` file across Windows Desktop and Android (preserving playlists, likes, history, `Allow Explicit Content`, taste/recommendation weights, and platform-specific extras) with backward compatibility for legacy v1 backups and a 25 MB import size cap.
+- **Smart Infinite Queue & Explicit Filtering:** Learns from tracks listened to past 5 seconds, prioritizes seed artists, shared albums, and official audio tracks, penalizes quick skips, spaces artists for variety, and hides explicit tracks across search and radio when **`Allow Explicit Content`** is toggled off (showing `E` badges when enabled).
+- **Daily Spotlight & Dedicated Mood Pages:** High-resolution Spotlight carousel rotates daily, and mood chips open full-fledged mood pages (`Energize`, `Relax`, `Workout`, `Focus`, etc.) with `Play All`, `Shuffle`, and curated shelves.
 - **Multi-Source Synced Lyrics:** Timestamped line-by-line auto-scrolling lyrics with seek-on-tap and LRCLIB fallback preserving original scripts (Hindi, Bengali, Malayalam, Tamil, Arabic, Japanese, Korean, etc.). Unavailable tracks show a clean retry state without shifting player controls.
 - **5-Band Equalizer & Bass Boost:** Live presets (`Flat`, `Bass Boost`, `Vocal Boost`, `Acoustic`, `Electronic`, `Late Night`), per-band gain tuning, and adjustable Bass Boost.
 - **Sleep Timer:** Quick countdown presets (`5`–`90 min`) with live remaining readout and automatic playback pause on expiry.
-- **Clean, Distraction-Free Catalog:** Individually clickable co-artists on multi-artist tracks, fresh search input on reopen (while keeping recent searches), expressive language script glyphs on Discover genre cards, and zero clutter from play/view counts.
+- **Clean, Distraction-Free Catalog:** In-place co-artist switching inside the Song **Details** view (with a **Profile** button to open the selected artist's page), full artist discographies (`Top Songs`, `Albums`, `Singles & EPs`), fresh search input on reopen (capping recent searches at `6`), expressive language script glyphs on Discover genre cards, and zero clutter from play/view/audience/subscriber counts.
 - **Adaptive Appearance:** `Dark`, `Light`, and `System` theme modes paired with dynamic accent tinting extracted from current album artwork.
 
 ### Windows Desktop (`src/` + `sidecar/` + `installer/`)
@@ -107,7 +108,7 @@ Resona/
 │   ├── main.rs               # Window setup, keybindings & layered overlays
 │   ├── app_state.rs          # Central state, poll loop, lyrics fallback, backups
 │   ├── models/               # Catalog & settings models, stats stripping
-│   ├── services/             # Audio DSP, HTTP image client, sidecar IPC, SMTC
+│   ├── services/             # Audio DSP, 10-day TTL cache, offline downloads, IPC, SMTC
 │   └── ui/                   # Title bar, player bar, drawer, modals & pages
 ├── sidecar/                  # Python JSON-RPC bridge (ytmusicapi + yt-dlp)
 ├── installer/                # Custom GPUI Windows setup, uninstaller & packer
@@ -115,7 +116,7 @@ Resona/
 │   └── app/src/main/kotlin/com/resona/music/
 │       ├── data/             # InnerTube client, local JSON store, NetworkMonitor
 │       ├── model/            # Catalog, settings & playback state models
-│       ├── player/           # PlaybackController & ResonaPlaybackService
+│       ├── player/           # PlaybackController, ResonaDownloads & ResonaPlaybackService
 │       ├── ui/               # Theme, components, screens & modal sheets
 │       └── viewmodel/        # ResonaViewModel
 ├── build.rs                  # Windows executable icon resource embedding

@@ -145,7 +145,7 @@ class LocalLibraryRepository(private val context: Context) {
         if (clean.isEmpty()) return
         updateConfig { cfg ->
             val next = (listOf(clean) + cfg.recentSearches.filterNot { it.equals(clean, ignoreCase = true) })
-                .take(12)
+                .take(6)
             cfg.copy(recentSearches = next)
         }
     }
@@ -286,33 +286,87 @@ class LocalLibraryRepository(private val context: Context) {
         }
     }
 
-    /** Ranks recommendation candidates using engaged artists, likes, listen counts, and skip penalties. */
+    /**
+     * Multi-signal recommendation ranker balancing seed artist/album relevance, listening history,
+     * recency, likes, skip penalties, explicit preferences, and artist diversity spacing.
+     */
     fun rankRecommendations(
         candidates: List<TrackItem>,
         existingQueueIds: Set<String>,
         limit: Int = 15,
+        seedTrack: TrackItem? = null,
     ): List<TrackItem> {
         val cfg = _config.value
         val skipped = cfg.skippedTrackIds.toSet()
         val liked = cfg.likedTracks.map { it.videoId }.toSet()
-        return candidates
+        val recentRank = cfg.recentlyPlayed.take(25).withIndex().associate { (i, t) -> t.videoId to i }
+        val seedArtistKeys = seedTrack?.artists.orEmpty().map { (it.id ?: it.name).trim().lowercase() }.filter { it.isNotEmpty() }
+        val seedPrimaryArtist = seedArtistKeys.firstOrNull()
+        val seedAlbum = seedTrack?.album?.name?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        val seedKeywords = seedTrack?.title.orEmpty()
+            .lowercase()
+            .split(Regex("[^a-z0-9]+"))
+            .filter { it.length >= 4 && it !in setOf("from", "feat", "with", "remix", "version", "audio", "video", "official", "song", "music") }
+            .toSet()
+
+        val scored = candidates
             .asSequence()
             .filter { it.videoId.isNotBlank() && it.videoId !in existingQueueIds }
+            .filter { cfg.allowExplicit || !it.isExplicit }
             .distinctBy { it.videoId }
-            .sortedByDescending { track ->
-                var score = 0
-                if (track.isOfficialMusic) score += 25
-                if (track.videoId in liked) score += 40
-                if (track.videoId in skipped) score -= 120
-                score += (cfg.trackListenCounts[track.videoId] ?: 0) * 6
-                track.artists.forEach { a ->
-                    val key = (a.id ?: a.name).trim()
-                    score += (cfg.engagedArtists[key] ?: 0) * 8
+            .map { track ->
+                var score = 0.0
+                if (track.isOfficialMusic) score += 35.0
+                if (track.videoId in liked) score += 30.0
+                if (track.videoId in skipped) score -= 150.0
+                val listenCount = (cfg.trackListenCounts[track.videoId] ?: 0).coerceAtMost(5)
+                score += listenCount * 6.0
+
+                recentRank[track.videoId]?.let { rank ->
+                    score += ((25 - rank) * 0.4)
                 }
-                score
+
+                val trackArtistKeys = track.artists.map { (it.id ?: it.name).trim().lowercase() }.filter { it.isNotEmpty() }
+                if (seedPrimaryArtist != null && seedPrimaryArtist in trackArtistKeys) {
+                    score += 45.0
+                } else if (seedArtistKeys.isNotEmpty() && trackArtistKeys.any { it in seedArtistKeys }) {
+                    score += 25.0
+                }
+
+                track.artists.forEach { a ->
+                    val rawKey = (a.id ?: a.name).trim()
+                    val nameKey = a.name.trim().lowercase()
+                    val aff = (cfg.engagedArtists[rawKey] ?: cfg.engagedArtists[nameKey] ?: 0).coerceAtMost(12)
+                    score += aff * 4.5
+                }
+
+                val trackAlbum = track.album?.name?.trim()?.lowercase()
+                if (seedAlbum != null && trackAlbum == seedAlbum) {
+                    score += 18.0
+                }
+
+                if (seedKeywords.isNotEmpty()) {
+                    val titleLower = track.title.lowercase()
+                    val matches = seedKeywords.count { titleLower.contains(it) }
+                    score += (matches * 6).coerceAtMost(18)
+                }
+                track to score
             }
-            .take(limit)
-            .toList()
+            .sortedByDescending { it.second }
+            .map { it.first }
+            .toMutableList()
+
+        // Diversity pass: avoid consecutive tracks by the exact same primary artist when alternatives exist
+        val result = mutableListOf<TrackItem>()
+        while (scored.isNotEmpty() && result.size < limit) {
+            val prevPrimary = result.lastOrNull()?.artists?.firstOrNull()?.name?.trim()?.lowercase()
+            val pickIdx = if (prevPrimary != null && scored.size > 1) {
+                val alt = scored.indexOfFirst { !it.artists.firstOrNull()?.name?.trim()?.lowercase().equals(prevPrimary) }
+                if (alt >= 0) alt else 0
+            } else 0
+            result += scored.removeAt(pickIdx)
+        }
+        return result
     }
 
     fun exportBackupJson(): String = encodeUnifiedBackupV2(_config.value)

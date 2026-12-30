@@ -1797,6 +1797,39 @@ pub fn track_row(
                             ),
                     )
                 })
+                .child({
+                    let dl_track = track.clone();
+                    let is_dl = app.downloads.is_downloaded(&dl_track.video_id);
+                    let is_dlin = app.downloads.is_downloading(&dl_track.video_id);
+                    div()
+                        .id((id_ns, ix * 1000 + 6))
+                        .size(px(28.))
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .hover(|s| s.bg(palette.pill_bg))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.toggle_download_track(dl_track.clone(), window, cx);
+                        }))
+                        .child(if is_dlin {
+                            Spinner::new().xsmall().color(palette.accent).into_any_element()
+                        } else {
+                            Icon::new(if is_dl {
+                                AppIcon::CircleCheck
+                            } else {
+                                AppIcon::ArrowDown
+                            })
+                            .xsmall()
+                            .text_color(if is_dl {
+                                palette.accent
+                            } else {
+                                palette.text_muted
+                            })
+                            .into_any_element()
+                        })
+                })
                 .when_some(
                     track.duration.filter(|d| !d.trim().is_empty()),
                     |this, dur| {

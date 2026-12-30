@@ -11,6 +11,7 @@ import coil3.request.crossfade
 import com.resona.music.data.InnerTubeClient
 import com.resona.music.data.LocalLibraryRepository
 import com.resona.music.data.NetworkMonitor
+import com.resona.music.data.sortIpv6First
 import com.resona.music.model.ArtistDetailData
 import com.resona.music.model.CatalogShelf
 import com.resona.music.model.ExploreData
@@ -18,6 +19,8 @@ import com.resona.music.model.LyricsData
 import com.resona.music.model.SearchFilter
 import com.resona.music.model.TrackItem
 import com.resona.music.player.PlaybackController
+import com.resona.music.player.ResonaAudioCache
+import com.resona.music.player.ResonaDownloads
 import com.resona.music.player.ResonaMediaBridge
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,9 +28,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import okhttp3.Dispatcher
+import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okio.Path.Companion.toOkioPath
 import java.io.File
+import java.net.InetAddress
 import java.util.concurrent.TimeUnit
 
 class ResonaCore(appContext: Context) {
@@ -78,6 +83,11 @@ class ResonaCore(appContext: Context) {
         }
         ResonaMediaBridge.isShuffleActive = { player.state.value.shuffleEnabled }
         ResonaMediaBridge.hasActiveTrack = { player.state.value.activeTrack != null }
+        scope.launch(Dispatchers.IO) {
+            ResonaDownloads.ensureLoaded(appContext)
+            val protected = ResonaDownloads.downloadedIdSet(appContext)
+            ResonaAudioCache.evictExpired(appContext, protectedIds = protected)
+        }
     }
 
     fun loadMoreQueueRecommendations(seedTrack: TrackItem? = null, playNextAfterAppend: Boolean = false) {
@@ -139,6 +149,10 @@ class ResonaApplication : Application(), SingletonImageLoader.Factory {
             maxRequestsPerHost = 16
         }
         val imageHttp = OkHttpClient.Builder()
+            .dns(object : Dns {
+                override fun lookup(hostname: String): List<InetAddress> =
+                    sortIpv6First(Dns.SYSTEM.lookup(hostname))
+            })
             .dispatcher(dispatcher)
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(12, TimeUnit.SECONDS)

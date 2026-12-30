@@ -19,6 +19,7 @@ import com.resona.music.model.RepeatMode
 import com.resona.music.model.ResolvedStreamInfo
 import com.resona.music.model.StreamLoadStatus
 import com.resona.music.model.TrackItem
+import com.resona.music.model.isSafeHttpsUrl
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -132,10 +133,13 @@ class PlaybackController(
                     else s.copy(positionMs = pos, bufferedMs = buf, durationMs = effectiveDur)
                 }
 
-                // Track >= 5s active listen before recording Recently Played
+                // Track >= 5s active listen before recording Recently Played and touching 10-day cache TTL
                 if (track != null && ctrl.isPlaying && trackRecordedRecentId != track.videoId && pos >= 5_000L) {
                     trackRecordedRecentId = track.videoId
                     repo.recordRecentlyPlayed(track)
+                    scope.launch(Dispatchers.IO) {
+                        ResonaAudioCache.touch(context, track.videoId)
+                    }
                 }
             }
         }
@@ -245,8 +249,9 @@ class PlaybackController(
     fun mergeRecommendedTracks(seedVideoId: String, candidates: List<TrackItem>) {
         _state.update { s ->
             if (s.activeTrack?.videoId != seedVideoId && s.queue.none { it.videoId == seedVideoId }) return@update s
+            val seedTrack = s.queue.firstOrNull { it.videoId == seedVideoId } ?: s.activeTrack
             val existingIds = s.queue.map { it.videoId }.toSet()
-            val ranked = repo.rankRecommendations(candidates, existingIds, limit = 15)
+            val ranked = repo.rankRecommendations(candidates, existingIds, limit = 15, seedTrack = seedTrack)
             if (ranked.isEmpty()) s else s.copy(queue = s.queue + ranked)
         }
         prefetchNextIfEnabled()
@@ -480,6 +485,45 @@ class PlaybackController(
     private fun resolveAndStart(track: TrackItem, epoch: Long, seekToMs: Long) {
         resolveJob?.cancel()
         resolveJob = scope.launch {
+            // 1. Play permanent offline download immediately (zero network latency)
+            val downloadedFile = ResonaDownloads.localFileFor(context, track.videoId)
+            if (downloadedFile != null) {
+                if (epoch != playEpoch) return@launch
+                val ctrl = controller
+                if (ctrl == null) {
+                    delay(200L)
+                    if (epoch == playEpoch) resolveAndStart(track, epoch, seekToMs)
+                    return@launch
+                }
+                val artUri = ResonaDownloads.localArtworkFor(context, track.videoId)?.let(Uri::fromFile)
+                    ?: track.thumbnailUrl?.let(Uri::parse)
+                val meta = MediaMetadata.Builder()
+                    .setTitle(track.title)
+                    .setArtist(track.artistLine())
+                    .setAlbumTitle(track.album?.name)
+                    .setArtworkUri(artUri)
+                    .build()
+                val item = MediaItem.Builder()
+                    .setMediaId(track.videoId)
+                    .setCustomCacheKey(track.videoId)
+                    .setUri(Uri.fromFile(downloadedFile))
+                    .setMediaMetadata(meta)
+                    .build()
+                val fullDurationMs = (track.durationSeconds ?: 0L) * 1000L
+                _state.update {
+                    it.copy(
+                        status = StreamLoadStatus.BUFFERING,
+                        durationMs = if (fullDurationMs > 0L) fullDurationMs else it.durationMs,
+                        errorMessage = null,
+                    )
+                }
+                ctrl.setMediaItem(item, seekToMs)
+                ctrl.prepare()
+                ctrl.playWhenReady = true
+                return@launch
+            }
+
+            // 2. Online resolution (cached stream URL or fast single-probe InnerTube resolve)
             val cached = streamCache[track.videoId]
             val preferM4a = repo.config.value.audioQuality == AudioQualityPref.BEST_M4A
             val excluded = failedClientsByVideo[track.videoId]?.toSet().orEmpty()
@@ -493,8 +537,31 @@ class PlaybackController(
             } else null
 
             if (epoch != playEpoch) return@launch
-            if (stream == null) {
-                schedulePersistentRecovery(track, epoch, seekToMs, "Network unavailable")
+            if (stream == null || !isSafeHttpsUrl(stream.url)) {
+                // 3. Offline fallback: play directly from 10-day SimpleCache if available
+                if (ResonaAudioCache.hasCachedData(context, track.videoId)) {
+                    val ctrl = controller
+                    if (ctrl != null) {
+                        val meta = MediaMetadata.Builder()
+                            .setTitle(track.title)
+                            .setArtist(track.artistLine())
+                            .setAlbumTitle(track.album?.name)
+                            .setArtworkUri(track.thumbnailUrl?.let(Uri::parse))
+                            .build()
+                        val item = MediaItem.Builder()
+                            .setMediaId(track.videoId)
+                            .setCustomCacheKey(track.videoId)
+                            .setUri("https://offline.resona.local/${track.videoId}")
+                            .setMediaMetadata(meta)
+                            .build()
+                        _state.update { it.copy(status = StreamLoadStatus.BUFFERING, errorMessage = null) }
+                        ctrl.setMediaItem(item, seekToMs)
+                        ctrl.prepare()
+                        ctrl.playWhenReady = true
+                        return@launch
+                    }
+                }
+                schedulePersistentRecovery(track, epoch, seekToMs, "Reconnecting")
                 return@launch
             }
             streamCache[track.videoId] = stream
@@ -539,10 +606,6 @@ class PlaybackController(
 
     private fun schedulePersistentRecovery(track: TrackItem, epoch: Long, resumePosMs: Long, reason: String?) {
         retryJob?.cancel()
-        if (!repo.config.value.persistentSlowRetry) {
-            _state.update { it.copy(status = StreamLoadStatus.ERROR, errorMessage = reason ?: "Playback error") }
-            return
-        }
         _state.update {
             it.copy(status = StreamLoadStatus.RETRYING_SLOW_NETWORK, errorMessage = reason)
         }

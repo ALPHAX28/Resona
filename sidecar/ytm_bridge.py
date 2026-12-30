@@ -148,8 +148,21 @@ def best_thumb(thumbs: Any, upgrade_size: int | None = None) -> str | None:
 
 
 _STATS_RE = re.compile(
-    r"(?i)(?:[•·]\s*)?\b[\d.,]+\s*[KMBT]?\s*(?:plays?|views?|monthly\s+listeners?|listeners?|subscribers?|watching)\b"
+    r"(?i)(?:[•·]\s*)?\b[\d.,]+\s*[KMBT]?\s*(?:plays?|views?|monthly\s+(?:listeners?|audience)|listeners?|audience|subscribers?|watching)\b"
 )
+_SAFE_VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{4,64}$")
+
+
+def _is_valid_video_id(video_id: str) -> bool:
+    return bool(_SAFE_VIDEO_ID_RE.fullmatch(video_id))
+
+
+def _is_safe_https_url(url: str) -> bool:
+    s = (url or "").strip()
+    if not s.startswith("https://") or "\r" in s or "\n" in s or " " in s or "\\" in s:
+        return False
+    host = s[len("https://") :].split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
+    return bool(host)
 
 
 def _strip_stats_text(text: str) -> str:
@@ -158,7 +171,7 @@ def _strip_stats_text(text: str) -> str:
     parts = [
         p
         for p in parts
-        if p and not re.search(r"(?i)\b(plays?|views?|listeners?|subscribers?)\b", p)
+        if p and not re.search(r"(?i)\b(plays?|views?|listeners?|audience|subscribers?)\b", p)
     ]
     return " · ".join(parts).strip(" ,·•")
 
@@ -761,6 +774,29 @@ def handle_get_album(params: dict[str, Any]) -> dict[str, Any]:
                 if not nt.get("thumbnail_url"):
                     nt["thumbnail_url"] = best_thumb(raw.get("thumbnails"), 360)
                 tracks.append(nt)
+    audio_pl_id = raw.get("audioPlaylistId")
+    expected_count = 0
+    try:
+        expected_count = int(raw.get("trackCount") or 0)
+    except Exception:
+        expected_count = 0
+    if audio_pl_id and (len(tracks) < expected_count or len(tracks) <= 10):
+        try:
+            full_pl = yt.get_playlist(str(audio_pl_id), limit=200)
+            seen_vids: set[str] = set()
+            full_tracks = []
+            for t in (full_pl or {}).get("tracks") or []:
+                if isinstance(t, dict):
+                    nt = norm_track(t, default_album=album_ref)
+                    if nt and nt["video_id"] not in seen_vids:
+                        seen_vids.add(nt["video_id"])
+                        if not nt.get("thumbnail_url"):
+                            nt["thumbnail_url"] = best_thumb(raw.get("thumbnails"), 360)
+                        full_tracks.append(nt)
+            if len(full_tracks) > len(tracks):
+                tracks = full_tracks
+        except Exception:
+            pass
     other_versions = [c for v in (raw.get("other_versions") or []) if (c := norm_card(v)) is not None]
     return {
         "browse_id": browse_id,
@@ -799,6 +835,31 @@ def handle_get_artist(params: dict[str, Any]) -> dict[str, Any]:
     single_rows, singles_browse_id, singles_params = _sec_results("singles")
     video_rows, _, _ = _sec_results("videos")
     related_rows, _, _ = _sec_results("related")
+
+    if songs_browse_id and len(song_rows) < 20:
+        try:
+            pl_songs = (yt.get_playlist(str(songs_browse_id), limit=50) or {}).get("tracks") or []
+            seen_s = {r.get("videoId") for r in song_rows if isinstance(r, dict)}
+            for ps in pl_songs:
+                if isinstance(ps, dict) and ps.get("videoId") and ps.get("videoId") not in seen_s:
+                    seen_s.add(ps["videoId"])
+                    song_rows.append(ps)
+        except Exception:
+            pass
+    if albums_params and len(album_rows) <= 10:
+        try:
+            extra_alb = yt.get_artist_albums(channel_id, str(albums_params), limit=50) or []
+            if len(extra_alb) > len(album_rows):
+                album_rows = extra_alb
+        except Exception:
+            pass
+    if singles_params and len(single_rows) <= 10:
+        try:
+            extra_sng = yt.get_artist_albums(channel_id, str(singles_params), limit=50) or []
+            if len(extra_sng) > len(single_rows):
+                single_rows = extra_sng
+        except Exception:
+            pass
 
     return {
         "channel_id": str(raw.get("channelId") or channel_id),
@@ -1113,12 +1174,15 @@ def _ytdl_base_opts(quality: str, stream_only: bool = False) -> dict[str, Any]:
 
 
 def _verify_range_probe(stream_url: str, headers: dict[str, str], filesize: int | None) -> bool:
+    if not _is_safe_https_url(stream_url):
+        return False
     if filesize is not None and filesize <= 524_288:
         return True
     try:
+        safe_headers = {k: v for k, v in headers.items() if "\r" not in str(v) and "\n" not in str(v)}
         req = urllib.request.Request(
             stream_url,
-            headers={**headers, "Range": "bytes=524288-525311"},
+            headers={**safe_headers, "Range": "bytes=1200000-1208191" if (filesize or 0) > 1_300_000 else "bytes=524288-525311"},
         )
         with urllib.request.urlopen(req, timeout=4.0) as resp:
             return resp.status in (200, 206) and len(resp.read(1024)) > 0
@@ -1127,7 +1191,9 @@ def _verify_range_probe(stream_url: str, headers: dict[str, str], filesize: int 
 
 
 def handle_resolve_stream(params: dict[str, Any]) -> dict[str, Any]:
-    video_id = str(params["video_id"])
+    video_id = str(params["video_id"]).strip()
+    if not _is_valid_video_id(video_id):
+        raise ValueError("Invalid video_id")
     quality = str(params.get("quality") or "best")
     dest_dir_raw = params.get("dest_dir")
     if dest_dir_raw:
@@ -1274,7 +1340,9 @@ def _clean_partial_files(dest_dir: Path, video_id: str) -> None:
 
 def handle_fetch_audio(params: dict[str, Any]) -> dict[str, Any]:
     global _active_seq
-    video_id = str(params["video_id"])
+    video_id = str(params["video_id"]).strip()
+    if not _is_valid_video_id(video_id):
+        raise ValueError("Invalid video_id")
     quality = str(params.get("quality") or "best")
     is_prefetch = bool(params.get("prefetch", False))
     dest_dir = Path(str(params.get("dest_dir") or (CONFIG_DIR / "audio_cache")))

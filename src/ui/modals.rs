@@ -748,7 +748,15 @@ fn render_details_modal(
                                 h_flex()
                                     .gap_2()
                                     .flex_wrap()
-                                    .children(artist_refs.into_iter().enumerate().map(|(ix, art)| {
+                                    .children(artist_refs.iter().cloned().enumerate().map(|(ix, art)| {
+                                        let is_selected = app
+                                            .details_selected_artist
+                                            .as_ref()
+                                            .map(|sel| {
+                                                sel.id.is_some() && sel.id == art.id
+                                                    || sel.name.eq_ignore_ascii_case(&art.name)
+                                            })
+                                            .unwrap_or(ix == 0);
                                         let a_click = art.clone();
                                         h_flex()
                                             .id(("details-artist-pill", ix))
@@ -757,81 +765,197 @@ fn render_details_modal(
                                             .gap_1p5()
                                             .items_center()
                                             .rounded_full()
-                                            .bg(palette.pill_bg)
+                                            .bg(if is_selected {
+                                                palette.cta_bg
+                                            } else {
+                                                palette.pill_bg
+                                            })
                                             .border_1()
-                                            .border_color(palette.specular_border)
+                                            .border_color(if is_selected {
+                                                palette.cta_bg
+                                            } else {
+                                                palette.specular_border
+                                            })
                                             .cursor_pointer()
                                             .hover(|s| {
-                                                s.bg(palette.card_hover_bg)
-                                                    .border_color(palette.active_ring)
+                                                s.bg(if is_selected {
+                                                    palette.cta_bg
+                                                } else {
+                                                    palette.card_hover_bg
+                                                })
+                                                .border_color(palette.active_ring)
                                             })
-                                            .on_click(cx.listener(move |this, _, window, cx| {
-                                                this.details_modal_open = false;
-                                                this.open_artist_ref(a_click.clone(), window, cx);
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.select_details_artist(a_click.clone(), cx);
                                             }))
-                                            .child(Icon::new(AppIcon::User).xsmall().text_color(palette.accent))
+                                            .child(Icon::new(AppIcon::User).xsmall().text_color(
+                                                if is_selected {
+                                                    palette.cta_fg
+                                                } else {
+                                                    palette.accent
+                                                },
+                                            ))
                                             .child(
                                                 div()
                                                     .text_size(px(12.5))
                                                     .font_weight(FontWeight::SEMIBOLD)
-                                                    .text_color(palette.text_primary)
+                                                    .text_color(if is_selected {
+                                                        palette.cta_fg
+                                                    } else {
+                                                        palette.text_primary
+                                                    })
                                                     .child(art.name),
                                             )
                                     })),
                             ),
                     )
                 })
-                .when(app.details_artist_loading || app.details_artist_info.is_some(), |this| {
-                    this.child(if app.details_artist_loading {
-                        h_flex()
-                            .p_4()
-                            .gap_2p5()
-                            .items_center()
-                            .rounded(px(16.))
-                            .bg(palette.card_bg)
-                            .child(Spinner::new().xsmall().color(palette.accent))
-                            .child(
-                                div()
-                                    .text_size(px(12.5))
-                                    .text_color(palette.text_muted)
-                                    .child("Loading artist details..."),
-                            )
-                            .into_any_element()
-                    } else if let Some(info) = &app.details_artist_info {
-                        let desc = info
-                            .description
-                            .as_deref()
-                            .map(str::trim)
-                            .filter(|s| !s.is_empty())
-                            .map(|s| truncate_words(s, 360))
-                            .unwrap_or_else(|| "Artist biography unavailable.".to_string());
-                        v_flex()
-                            .w_full()
-                            .p_4()
-                            .gap_2()
-                            .rounded(px(16.))
-                            .bg(palette.card_bg)
-                            .border_1()
-                            .border_color(palette.subtle_border)
-                            .child(
-                                div()
-                                    .text_size(px(13.5))
-                                    .font_weight(FontWeight::BOLD)
-                                    .text_color(palette.text_primary)
-                                    .child(format!("About {}", info.name)),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(12.5))
-                                    .line_height(px(18.))
-                                    .text_color(palette.text_muted)
-                                    .child(desc),
-                            )
-                            .into_any_element()
-                    } else {
-                        div().into_any_element()
-                    })
-                }),
+                .when(
+                    app.details_artist_loading
+                        || app.details_artist_info.is_some()
+                        || app.details_selected_artist.is_some(),
+                    |this| {
+                        this.child(if app.details_artist_loading {
+                            h_flex()
+                                .p_4()
+                                .gap_2p5()
+                                .items_center()
+                                .rounded(px(16.))
+                                .bg(palette.card_bg)
+                                .child(Spinner::new().xsmall().color(palette.accent))
+                                .child(
+                                    div()
+                                        .text_size(px(12.5))
+                                        .text_color(palette.text_muted)
+                                        .child("Loading artist details..."),
+                                )
+                                .into_any_element()
+                        } else if let Some(info) = &app.details_artist_info {
+                            let desc = info
+                                .description
+                                .as_deref()
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                                .map(|s| truncate_words(s, 360))
+                                .unwrap_or_else(|| "Biography unavailable.".to_string());
+                            let profile_ref = ArtistRef {
+                                name: info.name.clone(),
+                                id: Some(info.channel_id.clone()),
+                            };
+                            v_flex()
+                                .w_full()
+                                .p_4()
+                                .gap_2()
+                                .rounded(px(16.))
+                                .bg(palette.card_bg)
+                                .border_1()
+                                .border_color(palette.subtle_border)
+                                .child(
+                                    h_flex()
+                                        .w_full()
+                                        .items_center()
+                                        .justify_between()
+                                        .gap_2()
+                                        .child(
+                                            div()
+                                                .text_size(px(13.5))
+                                                .font_weight(FontWeight::BOLD)
+                                                .text_color(palette.text_primary)
+                                                .child(format!("About {}", info.name)),
+                                        )
+                                        .child(
+                                            h_flex()
+                                                .id("details-open-artist-profile")
+                                                .px_3()
+                                                .py_1()
+                                                .gap_1p5()
+                                                .items_center()
+                                                .rounded_full()
+                                                .bg(palette.cta_bg)
+                                                .cursor_pointer()
+                                                .hover(|s| s.opacity(0.9))
+                                                .on_click(cx.listener(move |this, _, window, cx| {
+                                                    this.details_modal_open = false;
+                                                    this.open_artist_ref(
+                                                        profile_ref.clone(),
+                                                        window,
+                                                        cx,
+                                                    );
+                                                }))
+                                                .child(
+                                                    div()
+                                                        .text_size(px(12.))
+                                                        .font_weight(FontWeight::SEMIBOLD)
+                                                        .text_color(palette.cta_fg)
+                                                        .child("Profile"),
+                                                ),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(12.5))
+                                        .line_height(px(18.))
+                                        .text_color(palette.text_muted)
+                                        .child(desc),
+                                )
+                                .into_any_element()
+                        } else if let Some(sel) = app.details_selected_artist.clone() {
+                            v_flex()
+                                .w_full()
+                                .p_4()
+                                .gap_2()
+                                .rounded(px(16.))
+                                .bg(palette.card_bg)
+                                .border_1()
+                                .border_color(palette.subtle_border)
+                                .child(
+                                    h_flex()
+                                        .w_full()
+                                        .items_center()
+                                        .justify_between()
+                                        .gap_2()
+                                        .child(
+                                            div()
+                                                .text_size(px(13.5))
+                                                .font_weight(FontWeight::BOLD)
+                                                .text_color(palette.text_primary)
+                                                .child(sel.name.clone()),
+                                        )
+                                        .child(
+                                            h_flex()
+                                                .id("details-open-fallback-profile")
+                                                .px_3()
+                                                .py_1()
+                                                .items_center()
+                                                .rounded_full()
+                                                .bg(palette.cta_bg)
+                                                .cursor_pointer()
+                                                .hover(|s| s.opacity(0.9))
+                                                .on_click(cx.listener(move |this, _, window, cx| {
+                                                    this.details_modal_open = false;
+                                                    this.open_artist_ref(sel.clone(), window, cx);
+                                                }))
+                                                .child(
+                                                    div()
+                                                        .text_size(px(12.))
+                                                        .font_weight(FontWeight::SEMIBOLD)
+                                                        .text_color(palette.cta_fg)
+                                                        .child("Profile"),
+                                                ),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(12.5))
+                                        .text_color(palette.text_muted)
+                                        .child("Biography unavailable."),
+                                )
+                                .into_any_element()
+                        } else {
+                            div().into_any_element()
+                        })
+                    },
+                ),
         )
         .into_any_element()
 }

@@ -40,6 +40,7 @@ import com.resona.music.model.SearchResponseData
 import com.resona.music.model.TrackItem
 import com.resona.music.player.PlaybackController
 import com.resona.music.player.ResonaAudioCache
+import com.resona.music.player.ResonaDownloads
 import com.resona.music.player.ResonaMediaBridge
 import com.resona.music.ui.theme.ResonaWaveMint
 import kotlinx.coroutines.Dispatchers
@@ -171,8 +172,13 @@ class ResonaViewModel(application: Application) : AndroidViewModel(application) 
 
     val player: PlaybackController = core.player
     val playback: StateFlow<PlaybackUiState> = player.state
+    val downloadedTracks: StateFlow<List<TrackItem>> = ResonaDownloads.downloads
+    val downloadingIds: StateFlow<Set<String>> = ResonaDownloads.downloadingIds
+
+    private val artistPreviewCache = mutableMapOf<String, ArtistDetailData>()
 
     init {
+        viewModelScope.launch(Dispatchers.IO) { ResonaDownloads.ensureLoaded(appContext) }
         loadHome(force = false)
         loadExploreIfNeeded()
         observeActiveArtworkForAccent()
@@ -272,7 +278,7 @@ class ResonaViewModel(application: Application) : AndroidViewModel(application) 
         _routeStack.value = _routeStack.value + route
         currentRoute.value = route
         when (route) {
-            is ResonaScreenRoute.MoodPlaylists -> loadMoodPlaylists(route.params)
+            is ResonaScreenRoute.MoodPlaylists -> loadMoodPlaylists(route.params, route.title)
             is ResonaScreenRoute.Artist -> loadArtist(route.channelId)
             is ResonaScreenRoute.Album -> loadAlbum(route.browseId)
             is ResonaScreenRoute.Playlist -> loadPlaylist(route.playlistId)
@@ -360,7 +366,24 @@ class ResonaViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    // --- Catalog Loaders (with persistent retry) ---
+    fun openMood(title: String, params: String = "") {
+        navigate(ResonaScreenRoute.MoodPlaylists(title = title.trim().ifBlank { "Mood" }, params = params))
+    }
+
+    suspend fun fetchArtistPreview(artist: com.resona.music.model.ArtistRef): ArtistDetailData? {
+        val key = (artist.id ?: artist.name).trim().lowercase()
+        artistPreviewCache[key]?.let { return it }
+        val channelId = artist.id?.takeIf { it.isNotBlank() } ?: run {
+            val hit = api.search(artist.name, SearchFilter.ARTISTS)
+            hit.artists.firstOrNull { !it.browseId.isNullOrBlank() }?.browseId ?: return null
+        }
+        val fetched = api.fetchArtist(channelId) ?: return null
+        artistPreviewCache[key] = fetched
+        artistPreviewCache[channelId.lowercase()] = fetched
+        return fetched
+    }
+
+    // --- Catalog Loaders (always-on persistent retry) ---
     fun loadHome(force: Boolean = false) {
         if (!force && _homeShelves.value.isNotEmpty()) return
         viewModelScope.launch {
@@ -374,7 +397,6 @@ class ResonaViewModel(application: Application) : AndroidViewModel(application) 
                     return@launch
                 }
                 attempts++
-                if (!config.value.persistentSlowRetry) break
                 delay((attempts * 1500L).coerceAtMost(5000L))
             }
             _homeLoading.value = false
@@ -394,7 +416,6 @@ class ResonaViewModel(application: Application) : AndroidViewModel(application) 
                     return@launch
                 }
                 attempts++
-                if (!config.value.persistentSlowRetry) break
                 delay((attempts * 1500L).coerceAtMost(5000L))
             }
             _exploreLoading.value = false
@@ -413,10 +434,11 @@ class ResonaViewModel(application: Application) : AndroidViewModel(application) 
         _libraryTab.value = tab
     }
 
-    private fun loadMoodPlaylists(params: String) {
+    private fun loadMoodPlaylists(params: String, titleFallback: String = "") {
         viewModelScope.launch {
             _moodLoading.value = true
-            _moodShelves.value = api.fetchMoodPlaylists(params)
+            _moodShelves.value = emptyList()
+            _moodShelves.value = api.fetchMoodPlaylists(params, titleFallback)
             _moodLoading.value = false
         }
     }
@@ -463,6 +485,32 @@ class ResonaViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private fun filterSearchForExplicit(res: SearchResponseData): SearchResponseData {
+        if (config.value.allowExplicit) return res
+        val filteredTracks = res.tracks.filterNot { it.isExplicit }
+        val filteredVideos = res.videos.filterNot { it.isExplicit }
+        val filteredAlbums = res.albums.filterNot { it.isExplicit }
+        val topTrack = res.topTrack?.takeUnless { it.isExplicit } ?: filteredTracks.firstOrNull() ?: filteredVideos.firstOrNull()
+        val topResult = res.topResult?.takeUnless { it.isExplicit } ?: topTrack?.let {
+            MediaCardItem(
+                kind = if (it.isOfficialMusic) "song" else "video",
+                id = it.videoId,
+                title = it.title,
+                subtitle = it.artistLine(),
+                thumbnailUrl = it.thumbnailUrl,
+                videoId = it.videoId,
+                isExplicit = false,
+            )
+        }
+        return res.copy(
+            topResult = topResult,
+            topTrack = topTrack,
+            tracks = filteredTracks,
+            videos = filteredVideos,
+            albums = filteredAlbums,
+        )
+    }
+
     // --- Search ---
     fun updateSearchQuery(q: String) {
         _searchQuery.value = q
@@ -478,7 +526,7 @@ class ResonaViewModel(application: Application) : AndroidViewModel(application) 
             delay(220L)
             _searchLoading.value = true
             val sugJob = launch { _searchSuggestions.value = api.searchSuggestions(clean) }
-            val res = api.search(clean, _searchFilter.value)
+            val res = filterSearchForExplicit(api.search(clean, _searchFilter.value))
             sugJob.join()
             _searchResults.value = res
             _searchLoading.value = false
@@ -493,7 +541,7 @@ class ResonaViewModel(application: Application) : AndroidViewModel(application) 
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
             _searchLoading.value = true
-            _searchResults.value = api.search(clean, _searchFilter.value)
+            _searchResults.value = filterSearchForExplicit(api.search(clean, _searchFilter.value))
             _searchLoading.value = false
         }
     }
@@ -592,7 +640,7 @@ class ResonaViewModel(application: Application) : AndroidViewModel(application) 
                 kind = "artist",
                 id = artist.channelId,
                 title = artist.name,
-                subtitle = artist.subscribers ?: "Artist",
+                subtitle = "Artist",
                 thumbnailUrl = artist.thumbnailUrl,
                 browseId = artist.channelId,
             ),
@@ -648,7 +696,45 @@ class ResonaViewModel(application: Application) : AndroidViewModel(application) 
     fun setAudioQuality(q: AudioQualityPref) = repo.updateConfig { it.copy(audioQuality = q) }
     fun setPrefetch(enabled: Boolean) = repo.updateConfig { it.copy(prefetchNextTrack = enabled) }
     fun setAutoplayRadio(enabled: Boolean) = repo.updateConfig { it.copy(autoplayRadio = enabled) }
-    fun setPersistentRetry(enabled: Boolean) = repo.updateConfig { it.copy(persistentSlowRetry = enabled) }
+    fun setAllowExplicit(enabled: Boolean) {
+        repo.updateConfig { it.copy(allowExplicit = enabled) }
+        if (_searchQuery.value.isNotBlank()) submitSearch(_searchQuery.value)
+    }
+
+    fun toggleDownload(track: TrackItem) {
+        if (ResonaDownloads.isDownloaded(appContext, track.videoId)) {
+            ResonaDownloads.removeDownload(appContext, track.videoId)
+            showToast("Removed from Downloads")
+            return
+        }
+        if (track.videoId in downloadingIds.value) return
+        viewModelScope.launch {
+            showToast("Downloading \"${track.title}\"...")
+            val preferM4a = config.value.audioQuality == AudioQualityPref.BEST_M4A
+            val stream = api.resolveAudioStream(track.videoId, preferBestM4a = preferM4a)
+            if (stream == null) {
+                showToast("Download failed — check connection")
+                return@launch
+            }
+            ResonaDownloads.downloadTrack(appContext, track, stream)
+                .onSuccess { showToast("Downloaded \"${track.title}\"") }
+                .onFailure { showToast("Download failed") }
+        }
+    }
+
+    fun removeDownload(videoId: String) {
+        ResonaDownloads.removeDownload(appContext, videoId)
+        showToast("Removed from Downloads")
+    }
+
+    fun clearDownloads() {
+        viewModelScope.launch(Dispatchers.IO) {
+            ResonaDownloads.clearAll(appContext)
+            withContext(Dispatchers.Main) { showToast("Downloads cleared") }
+        }
+    }
+
+    fun downloadsMb(): Float = ResonaDownloads.totalSizeBytes(appContext) / (1024f * 1024f)
     fun updateProfile(name: String, handle: String = "") {
         repo.updateConfig { cfg ->
             cfg.copy(
@@ -685,15 +771,5 @@ class ResonaViewModel(application: Application) : AndroidViewModel(application) 
 
     fun launchSystemEqualizer() {
         _activeSheet.value = ActiveBottomSheet.Equalizer
-    }
-
-    fun tryOpenExternalEqualizer() {
-        val intent = Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL).apply {
-            putExtra(AudioEffect.EXTRA_PACKAGE_NAME, appContext.packageName)
-            putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        runCatching { appContext.startActivity(intent) }
-            .onFailure { showToast("Using Resona built-in 5-band Equalizer") }
     }
 }

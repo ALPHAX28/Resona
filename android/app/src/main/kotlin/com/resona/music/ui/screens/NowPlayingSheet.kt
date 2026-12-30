@@ -485,7 +485,7 @@ private fun PlayerMainStagePane(
                     contentDescription = track.title,
                     cornerRadius = 24.dp,
                     networkMonitor = networkMonitor,
-                    targetSizePx = 720,
+                    targetSizePx = 1080,
                     modifier = Modifier
                         .scale(artScale)
                         .sizeIn(maxWidth = maxArtSize, maxHeight = maxArtSize)
@@ -1457,9 +1457,6 @@ private fun ArtistAndSongInfoPane(
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(artistInfo?.name ?: track.artistLine(), color = palette.textPrimary, fontSize = 16.5.sp, fontWeight = FontWeight.Bold)
-                        artistInfo?.subscribers?.let {
-                            Text(it, color = palette.textMuted, fontSize = 12.5.sp)
-                        }
                     }
                     val artistId = artistInfo?.channelId ?: track.artists.firstOrNull()?.id
                     if (!artistId.isNullOrBlank()) {

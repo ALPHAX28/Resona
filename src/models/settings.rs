@@ -164,6 +164,8 @@ pub struct AppConfig {
     pub dynamic_album_accent: bool,
     pub prefetch_next_track: bool,
     pub autoplay_radio: bool,
+    #[serde(default = "default_true_flag")]
+    pub allow_explicit: bool,
     pub audio_quality: AudioQualityPref,
     pub volume: f32,
     pub country_code: String,
@@ -262,6 +264,10 @@ impl TasteProfile {
     }
 }
 
+fn default_true_flag() -> bool {
+    true
+}
+
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
@@ -271,6 +277,7 @@ impl Default for AppConfig {
             dynamic_album_accent: true,
             prefetch_next_track: true,
             autoplay_radio: true,
+            allow_explicit: true,
             audio_quality: AudioQualityPref::BestAvailable,
             volume: 0.78,
             country_code: "ZZ".to_string(),

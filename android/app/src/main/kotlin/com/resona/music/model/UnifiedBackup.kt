@@ -86,6 +86,7 @@ data class BackupSettingsV2(
     @SerialName("dynamic_album_accent") val dynamicAlbumAccent: Boolean = true,
     @SerialName("prefetch_next_track") val prefetchNextTrack: Boolean = true,
     @SerialName("autoplay_radio") val autoplayRadio: Boolean = true,
+    @SerialName("allow_explicit") val allowExplicit: Boolean = true,
     @SerialName("audio_quality") val audioQuality: String = "best",
     @SerialName("country_code") val countryCode: String = "IN",
 )
@@ -395,6 +396,7 @@ fun buildUnifiedBackupV2(
             dynamicAlbumAccent = cfg.dynamicAlbumAccent,
             prefetchNextTrack = cfg.prefetchNextTrack,
             autoplayRadio = cfg.autoplayRadio,
+            allowExplicit = cfg.allowExplicit,
             audioQuality = audioQualityToCanonical(cfg.audioQuality),
             countryCode = cfg.countryCode,
         ),
@@ -426,7 +428,12 @@ fun buildUnifiedBackupV2(
 fun encodeUnifiedBackupV2(cfg: AppConfig): String =
     backupJson.encodeToString(UnifiedBackupV2.serializer(), buildUnifiedBackupV2(cfg))
 
+private const val MAX_BACKUP_BYTES = 25 * 1024 * 1024
+
 fun decodeBackupIntoAppConfig(raw: String, current: AppConfig): AppConfig {
+    if (raw.toByteArray(Charsets.UTF_8).size > MAX_BACKUP_BYTES) {
+        throw IllegalArgumentException("Backup file exceeds maximum allowed size")
+    }
     val root: JsonObject = backupJson.parseToJsonElement(raw).jsonObject
     val version = root["version"]?.jsonPrimitive?.intOrNull
     val format = root["format"]?.jsonPrimitive?.contentOrNull
@@ -467,7 +474,8 @@ fun decodeBackupIntoAppConfig(raw: String, current: AppConfig): AppConfig {
             dynamicAlbumAccent = payload.settings.dynamicAlbumAccent,
             prefetchNextTrack = payload.settings.prefetchNextTrack,
             autoplayRadio = payload.settings.autoplayRadio,
-            persistentSlowRetry = androidExtras?.persistentSlowRetry ?: current.persistentSlowRetry,
+            persistentSlowRetry = true,
+            allowExplicit = payload.settings.allowExplicit,
             audioQuality = nextQuality,
             countryCode = nextCountry,
             cacheLimitMb = androidExtras?.cacheLimitMb ?: current.cacheLimitMb,

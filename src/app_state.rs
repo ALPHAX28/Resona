@@ -23,6 +23,7 @@ use crate::{
     services::{
         art_processor::process_cover_ambient,
         audio_engine::{AudioEngine, AudioSnapshot},
+        downloads::DesktopDownloads,
         http_client_impl::ReqwestHttpClient,
         sidecar::SidecarClient,
         smtc::{SmtcController, default_ambient_tint},
@@ -160,6 +161,7 @@ impl SearchFilter {
 pub enum LibraryTab {
     Playlists,
     Songs,
+    Downloads,
     Albums,
     Artists,
     Podcasts,
@@ -188,9 +190,10 @@ impl DiscoverTab {
 }
 
 impl LibraryTab {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Playlists,
         Self::Songs,
+        Self::Downloads,
         Self::Albums,
         Self::Artists,
         Self::Podcasts,
@@ -201,6 +204,7 @@ impl LibraryTab {
         match self {
             Self::Playlists => "Playlists",
             Self::Songs => "Songs",
+            Self::Downloads => "Downloads",
             Self::Albums => "Albums",
             Self::Artists => "Artists",
             Self::Podcasts => "Podcasts",
@@ -333,8 +337,10 @@ pub struct PulseMusicApp {
     pub sleep_timer_total_mins: Option<u32>,
     pub sleep_timer_modal_open: bool,
     pub details_modal_open: bool,
+    pub details_selected_artist: Option<ArtistRef>,
     pub details_artist_info: Option<ArtistDetailData>,
     pub details_artist_loading: bool,
+    pub downloads: DesktopDownloads,
     pub manually_queued_ids: HashSet<String>,
     last_scroll_recommend_at: std::time::Instant,
     pub smtc_rx: smol::channel::Receiver<MediaControlEvent>,
@@ -349,6 +355,14 @@ impl PulseMusicApp {
         let sidecar = SidecarClient::start();
         let audio = Arc::new(AudioEngine::new());
         audio.set_eq(config.eq_enabled, config.eq_bands_db, config.bass_boost);
+        let downloads = DesktopDownloads::new();
+        {
+            let audio_evict = audio.clone();
+            let protected = downloads.downloaded_ids();
+            std::thread::spawn(move || {
+                audio_evict.evict_expired_cache(&protected);
+            });
+        }
         let resolver = StreamResolver::new(sidecar.clone(), audio.cache_dir().to_path_buf());
         let audio_snapshot = audio.snapshot();
         let (smtc_tx, smtc_rx) = smol::channel::unbounded();
@@ -637,6 +651,7 @@ impl PulseMusicApp {
                         ) && let Some(cur) = app.current_track().cloned()
                         {
                             app.active_listen_history_recorded = true;
+                            app.audio.touch_cache(&cur.video_id);
                             app.record_recently_played(cur);
                             changed = true;
                         }
@@ -850,8 +865,10 @@ impl PulseMusicApp {
             sleep_timer_total_mins: None,
             sleep_timer_modal_open: false,
             details_modal_open: false,
+            details_selected_artist: None,
             details_artist_info: None,
             details_artist_loading: false,
+            downloads,
             manually_queued_ids: HashSet::new(),
             last_scroll_recommend_at: std::time::Instant::now(),
             smtc_rx,
@@ -1504,7 +1521,10 @@ impl PulseMusicApp {
                 if let Ok(suggestions) = sug_res {
                     app.search_suggestions = suggestions;
                 }
-                if let Ok(results) = search_res {
+                if let Ok(mut results) = search_res {
+                    if !app.config.allow_explicit {
+                        filter_search_explicit(&mut results);
+                    }
                     app.live_search_results = Some(results);
                 }
                 cx.notify();
@@ -1627,7 +1647,7 @@ impl PulseMusicApp {
         self.search_suggestions.clear();
         self.config.recent_searches.retain(|s| s != &q);
         self.config.recent_searches.insert(0, q.clone());
-        self.config.recent_searches.truncate(8);
+        self.config.recent_searches.truncate(6);
         self.config.save();
 
         let filter = self.search_filter.api_filter().map(str::to_string);
@@ -1652,8 +1672,11 @@ impl PulseMusicApp {
             let _ = this.update(cx, |app, cx| {
                 app.search_loading = false;
                 match res {
-                    Ok(data) => {
+                    Ok(mut data) => {
                         app.search_error = None;
+                        if !app.config.allow_explicit {
+                            filter_search_explicit(&mut data);
+                        }
                         app.search_results = Some(data);
                     }
                     Err(err) => {
@@ -1831,15 +1854,38 @@ impl PulseMusicApp {
             smtc.set_playback(false, 0.0);
         }
 
-        // 1. Resolve audio stream URL quickly and stream progressively with persistent network retries
+        // 1. Play permanent download first if available; otherwise resolve stream (falling back to cached file offline)
         let resolver = self.resolver.clone();
         let audio = self.audio.clone();
+        let downloads = self.downloads.clone();
         let video_id = track.video_id.clone();
         let quality = self.config.audio_quality;
         let volume = if self.muted { 0.0 } else { self.config.volume };
         let fallback_dur = track.duration_seconds;
 
         cx.spawn(async move |this, cx| {
+            if let Some(dl_path) = downloads.local_file_for(&video_id) {
+                let audio_ref = audio.clone();
+                let res = smol::unblock(move || {
+                    audio_ref.play_local_path(token, &dl_path, fallback_dur, volume)
+                })
+                .await;
+                if res.is_ok() {
+                    let _ = this.update(cx, |app, cx| {
+                        if app.audio.current_token() != token {
+                            return;
+                        }
+                        app.playback_error = None;
+                        if let Some(smtc) = &app.smtc {
+                            smtc.set_playback(true, 0.0);
+                        }
+                        app.prefetch_next_track(cx);
+                        cx.notify();
+                    });
+                    return;
+                }
+            }
+
             let mut attempt: u32 = 0;
             loop {
                 let still_active = this
@@ -1874,16 +1920,34 @@ impl PulseMusicApp {
                         });
                         return;
                     }
-                    Err(err) => {
+                    Err(_err) => {
+                        if let Some(cached_path) = audio.find_cached_file(&video_id) {
+                            let audio_ref = audio.clone();
+                            let cache_res = smol::unblock(move || {
+                                audio_ref.play_local_path(token, &cached_path, fallback_dur, volume)
+                            })
+                            .await;
+                            if cache_res.is_ok() {
+                                let _ = this.update(cx, |app, cx| {
+                                    if app.audio.current_token() != token {
+                                        return;
+                                    }
+                                    app.playback_error = None;
+                                    if let Some(smtc) = &app.smtc {
+                                        smtc.set_playback(true, 0.0);
+                                    }
+                                    cx.notify();
+                                });
+                                return;
+                            }
+                        }
                         resolver.invalidate(&video_id, quality);
                         let _ = this.update(cx, |app, cx| {
                             if app.audio.current_token() != token {
                                 return;
                             }
                             app.audio.set_loading(true);
-                            app.playback_error = Some(format!(
-                                "Connection slow or offline — retrying playback ({err})"
-                            ));
+                            app.playback_error = Some("Reconnecting".to_string());
                             cx.notify();
                         });
                         let wait_ms = match attempt {
@@ -2149,11 +2213,14 @@ impl PulseMusicApp {
                 let existing: HashSet<String> =
                     app.queue.iter().map(|t| t.video_id.clone()).collect();
 
+                let seed_ref = app.current_track().cloned();
                 let picks = score_and_rank_recommendations(
                     &candidates,
                     &existing,
                     &app.taste_profile,
                     &app.config.liked_tracks,
+                    seed_ref.as_ref(),
+                    app.config.allow_explicit,
                     15,
                 );
                 let added = picks.len();
@@ -2533,20 +2600,32 @@ impl PulseMusicApp {
     pub fn open_details_modal(&mut self, cx: &mut Context<Self>) {
         self.details_modal_open = true;
         let Some(track) = self.current_track().cloned() else {
+            self.details_selected_artist = None;
+            self.details_artist_info = None;
+            self.details_artist_loading = false;
             cx.notify();
             return;
         };
-        let first_artist_id = track
-            .artists
-            .first()
-            .and_then(|a| a.id.clone())
-            .filter(|id| !id.is_empty());
-        if let Some(aid) = first_artist_id {
+        if let Some(first) = track.artists.first().cloned() {
+            self.select_details_artist(first, cx);
+        } else {
+            self.details_selected_artist = None;
+            self.details_artist_info = None;
+            self.details_artist_loading = false;
+            cx.notify();
+        }
+    }
+
+    pub fn select_details_artist(&mut self, artist: ArtistRef, cx: &mut Context<Self>) {
+        self.details_selected_artist = Some(artist.clone());
+        let aid = artist.id.clone().filter(|id| !id.is_empty());
+        if let Some(aid) = aid {
             if self
                 .details_artist_info
                 .as_ref()
                 .is_some_and(|a| a.channel_id == aid)
             {
+                self.details_artist_loading = false;
                 cx.notify();
                 return;
             }
@@ -2558,6 +2637,14 @@ impl PulseMusicApp {
                     .call::<ArtistDetailData>("get_artist", json!({ "channel_id": aid }))
                     .await;
                 let _ = this.update(cx, |app, cx| {
+                    let still_selected = app
+                        .details_selected_artist
+                        .as_ref()
+                        .and_then(|s| s.id.as_deref())
+                        == Some(aid.as_str());
+                    if !still_selected {
+                        return;
+                    }
                     app.details_artist_loading = false;
                     if let Ok(info) = res {
                         app.details_artist_info = Some(info);
@@ -2570,6 +2657,110 @@ impl PulseMusicApp {
             self.details_artist_info = None;
             self.details_artist_loading = false;
         }
+        cx.notify();
+    }
+
+    pub fn set_allow_explicit(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.config.allow_explicit = enabled;
+        self.config.save();
+        if !enabled {
+            if let Some(sr) = self.search_results.as_mut() {
+                filter_search_explicit(sr);
+            }
+            if let Some(lr) = self.live_search_results.as_mut() {
+                filter_search_explicit(lr);
+            }
+        } else {
+            let q = self.search_input.read_with(cx, |inp, _| inp.text().to_string());
+            if !q.trim().is_empty() && self.route == Route::Search {
+                self.run_search(q, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn downloads_mb(&self) -> f32 {
+        self.downloads.total_size_bytes() as f32 / (1024.0 * 1024.0)
+    }
+
+    pub fn toggle_download_track(
+        &mut self,
+        track: TrackItem,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.downloads.is_downloaded(&track.video_id) {
+            self.downloads.remove_download(&track.video_id);
+            self.toast(NotificationType::Info, "Removed from Downloads", window, cx);
+            cx.notify();
+            return;
+        }
+        if self.downloads.is_downloading(&track.video_id) {
+            return;
+        }
+        self.toast(
+            NotificationType::Info,
+            format!("Downloading \"{}\"...", track.title),
+            window,
+            cx,
+        );
+        let downloads = self.downloads.clone();
+        let resolver = self.resolver.clone();
+        let quality = self.config.audio_quality;
+        let audio = self.audio.clone();
+        let title = track.title.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let res: anyhow::Result<()> = async {
+                if let Some(cached) = audio.find_cached_file(&track.video_id) {
+                    let dl = downloads.clone();
+                    let tr = track.clone();
+                    smol::unblock(move || dl.copy_from_local_file(&tr, &cached)).await?;
+                    return Ok(());
+                }
+                let stream = resolver.resolve(&track.video_id, quality).await?;
+                if let Some(local) = stream.local_path.as_deref() {
+                    let p = std::path::PathBuf::from(local);
+                    if p.exists() {
+                        let dl = downloads.clone();
+                        let tr = track.clone();
+                        smol::unblock(move || dl.copy_from_local_file(&tr, &p)).await?;
+                        return Ok(());
+                    }
+                }
+                let dl = downloads.clone();
+                let tr = track.clone();
+                smol::unblock(move || {
+                    dl.download_track(&tr, &stream.url, &stream.http_headers, stream.filesize)
+                })
+                .await?;
+                Ok(())
+            }
+            .await;
+            let _ = this.update_in(cx, |app, window, cx| {
+                match res {
+                    Ok(()) => app.toast(
+                        NotificationType::Success,
+                        format!("Downloaded \"{title}\""),
+                        window,
+                        cx,
+                    ),
+                    Err(_) => app.toast(
+                        NotificationType::Error,
+                        "Download failed",
+                        window,
+                        cx,
+                    ),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    pub fn clear_downloads(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.downloads.clear_all();
+        self.toast(NotificationType::Success, "Downloads cleared", window, cx);
         cx.notify();
     }
 
@@ -3447,12 +3638,40 @@ pub(crate) fn sync_library_collections_from_track(
     }
 }
 
-/// Scores and diversifies candidate Up Next tracks using listen affinity (>=7s), Likes, and skip penalties.
+/// Removes explicit tracks/cards from a search payload when explicit content is disabled.
+pub fn filter_search_explicit(data: &mut SearchResponseData) {
+    if data.top_result.as_ref().is_some_and(|c| c.is_explicit) {
+        data.top_result = None;
+    }
+    data.tracks.retain(|t| !t.is_explicit);
+    data.albums.retain(|c| !c.is_explicit);
+    data.playlists.retain(|c| !c.is_explicit);
+    data.podcasts.retain(|c| !c.is_explicit);
+}
+
+fn title_keywords(title: &str) -> HashSet<String> {
+    title
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.len() >= 4)
+        .filter(|w| {
+            !matches!(
+                *w,
+                "from" | "with" | "feat" | "official" | "audio" | "video" | "song" | "remix" | "version" | "music"
+            )
+        })
+        .map(str::to_string)
+        .collect()
+}
+
+/// Scores and diversifies candidate Up Next tracks using seed affinity, listens, Likes, explicit filter, and skip penalties.
 pub fn score_and_rank_recommendations(
     candidates: &[TrackItem],
     existing_ids: &HashSet<String>,
     taste: &TasteProfile,
     liked_tracks: &[TrackItem],
+    seed_track: Option<&TrackItem>,
+    allow_explicit: bool,
     limit: usize,
 ) -> Vec<TrackItem> {
     let liked_artists: HashSet<String> = liked_tracks
@@ -3461,13 +3680,29 @@ pub fn score_and_rank_recommendations(
         .map(|a| a.name.trim().to_lowercase())
         .filter(|s| !s.is_empty() && s != "unknown artist")
         .collect();
-    let seed_artists: HashSet<String> = taste
+    let seed_history_artists: HashSet<String> = taste
         .engaged_seeds
         .iter()
         .flat_map(|t| t.artists.iter())
         .map(|a| a.name.trim().to_lowercase())
         .filter(|s| !s.is_empty() && s != "unknown artist")
         .collect();
+    let current_seed_artists: HashSet<String> = seed_track
+        .map(|s| {
+            s.artists
+                .iter()
+                .map(|a| a.name.trim().to_lowercase())
+                .filter(|n| !n.is_empty() && n != "unknown artist")
+                .collect()
+        })
+        .unwrap_or_default();
+    let seed_album = seed_track
+        .and_then(|s| s.album.as_ref())
+        .map(|a| a.name.trim().to_lowercase())
+        .filter(|n| !n.is_empty());
+    let seed_words = seed_track
+        .map(|s| title_keywords(&s.title))
+        .unwrap_or_default();
     let skipped: HashSet<&str> = taste
         .skipped_video_ids
         .iter()
@@ -3479,37 +3714,60 @@ pub fn score_and_rank_recommendations(
     for (idx, tr) in candidates.iter().enumerate() {
         if tr.video_id.is_empty()
             || existing_ids.contains(&tr.video_id)
+            || (!allow_explicit && tr.is_explicit)
             || !seen_pool.insert(tr.video_id.clone())
         {
             continue;
         }
-        let mut score = (candidates.len().saturating_sub(idx)) as f32 * 0.05;
+        let mut score = (candidates.len().saturating_sub(idx)) as f32 * 0.08;
+        if tr.result_type.eq_ignore_ascii_case("song") || tr.result_type.is_empty() {
+            score += 0.9;
+        } else if tr.result_type.eq_ignore_ascii_case("video") {
+            score -= 0.7;
+        }
         if skipped.contains(tr.video_id.as_str()) {
-            score -= 10.0;
+            score -= 12.0;
         }
         for a in &tr.artists {
             let key = a.name.trim().to_lowercase();
             if key.is_empty() || key == "unknown artist" {
                 continue;
             }
+            if current_seed_artists.contains(&key) {
+                score += 3.8;
+            }
             if let Some(w) = taste.artist_scores.get(&key) {
-                score += w * 1.5;
+                score += w.min(12.0) * 0.85;
             }
             if liked_artists.contains(&key) {
-                score += 3.0;
+                score += 2.6;
             }
-            if seed_artists.contains(&key) {
-                score += 1.5;
+            if seed_history_artists.contains(&key) {
+                score += 1.4;
             }
         }
+        if let Some(sa) = seed_album.as_deref()
+            && tr
+                .album
+                .as_ref()
+                .is_some_and(|a| a.name.trim().eq_ignore_ascii_case(sa))
+        {
+            score += 2.2;
+        }
+        if !seed_words.is_empty() {
+            let cand_words = title_keywords(&tr.title);
+            let overlap = seed_words.intersection(&cand_words).count() as f32;
+            score += (overlap * 0.8).min(2.4);
+        }
         if liked_tracks.iter().any(|l| l.video_id == tr.video_id) {
-            score += 2.5;
+            score += 2.2;
         }
         pool.push((score, tr.clone()));
     }
 
     let mut selected = Vec::with_capacity(limit.min(pool.len()));
     let mut artist_counts: HashMap<String, usize> = HashMap::new();
+    let mut prev_artist = String::new();
     while selected.len() < limit && !pool.is_empty() {
         let mut best_pos = 0;
         let mut best_adj = f32::NEG_INFINITY;
@@ -3520,7 +3778,12 @@ pub fn score_and_rank_recommendations(
                 .map(|a| a.name.trim().to_lowercase())
                 .unwrap_or_default();
             let rep = artist_counts.get(&main_artist).copied().unwrap_or(0) as f32;
-            let adj = base_score - rep * 1.8;
+            let consecutive_penalty = if !main_artist.is_empty() && main_artist == prev_artist {
+                2.5
+            } else {
+                0.0
+            };
+            let adj = base_score - rep * 2.2 - consecutive_penalty;
             if adj > best_adj {
                 best_adj = adj;
                 best_pos = i;
@@ -3528,9 +3791,9 @@ pub fn score_and_rank_recommendations(
         }
         let (_, chosen) = pool.remove(best_pos);
         if let Some(a) = chosen.artists.first() {
-            *artist_counts
-                .entry(a.name.trim().to_lowercase())
-                .or_insert(0) += 1;
+            let key = a.name.trim().to_lowercase();
+            prev_artist = key.clone();
+            *artist_counts.entry(key).or_insert(0) += 1;
         }
         selected.push(chosen);
     }
@@ -3668,7 +3931,10 @@ mod tests {
         should_record_recently_played, step_back, step_forward,
         sync_library_collections_from_track,
     };
-    use crate::models::{AlbumRef, ArtistRef, TasteProfile, TrackItem};
+    use crate::models::{
+        AlbumRef, ArtistRef, TasteProfile, TrackItem, is_safe_https_url, is_valid_video_id,
+        strip_play_stats_text,
+    };
     use std::collections::HashSet;
 
     #[test]
@@ -3776,11 +4042,52 @@ mod tests {
 
         let mut existing = HashSet::new();
         existing.insert("already_q".to_string());
-        let recs = score_and_rank_recommendations(&candidates, &existing, &taste, &[loved_track], 10);
+        let recs = score_and_rank_recommendations(
+            &candidates,
+            &existing,
+            &taste,
+            &[loved_track],
+            None,
+            true,
+            10,
+        );
         assert_eq!(recs.len(), 3);
         assert!(recs.iter().all(|r| r.video_id != "already_q"));
         assert_eq!(recs[0].video_id, "arijit_hit");
         assert_eq!(recs.last().unwrap().video_id, "skip_me");
+
+        // Explicit filtering hides explicit tracks when allow_explicit == false
+        let mut exp_candidates = candidates.clone();
+        exp_candidates.push(TrackItem {
+            video_id: "exp_1".into(),
+            title: "Explicit Song".into(),
+            is_explicit: true,
+            ..Default::default()
+        });
+        let filtered = score_and_rank_recommendations(
+            &exp_candidates,
+            &existing,
+            &taste,
+            &[],
+            None,
+            false,
+            10,
+        );
+        assert!(filtered.iter().all(|r| r.video_id != "exp_1"));
+    }
+
+    #[test]
+    fn stats_scrub_and_security_validators_work() {
+        assert_eq!(
+            strip_play_stats_text("92.5M monthly audience · 109K subscribers"),
+            ""
+        );
+        assert!(is_valid_video_id("qDIQ6HXu5Rg"));
+        assert!(!is_valid_video_id("../secret"));
+        assert!(!is_valid_video_id("ab"));
+        assert!(is_safe_https_url("https://rr1.googlevideo.com/videoplayback?id=1"));
+        assert!(!is_safe_https_url("http://insecure.example.com/a"));
+        assert!(!is_safe_https_url("https://ok.example.com/a\r\nX-Inject: 1"));
     }
 
     #[test]
@@ -3831,8 +4138,10 @@ mod tests {
 
     #[test]
     fn tabs_and_route_transition_cover_recent_and_default() {
-        assert_eq!(LibraryTab::ALL.len(), 6);
+        assert_eq!(LibraryTab::ALL.len(), 7);
+        assert!(LibraryTab::ALL.contains(&LibraryTab::Downloads));
         assert!(LibraryTab::ALL.contains(&LibraryTab::Recent));
+        assert_eq!(LibraryTab::Downloads.label(), "Downloads");
         assert_eq!(LibraryTab::Recent.label(), "Recently Played");
         assert_eq!(LibraryTab::from_index(LibraryTab::Recent.index()), LibraryTab::Recent);
 

@@ -860,6 +860,17 @@ fun TrackRowItem(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
+                if (track.isExplicit) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(palette.pillActiveBg)
+                            .border(0.6.dp, palette.subtleBorder, RoundedCornerShape(4.dp))
+                            .padding(horizontal = 4.dp, vertical = 0.5.dp),
+                    ) {
+                        Text("E", color = palette.textPrimary, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
                 if (!track.isOfficialMusic) {
                     Box(
                         modifier = Modifier

@@ -94,11 +94,17 @@ fun HomeScreen(
     onViewAllRecent: () -> Unit,
 ) {
     val palette = currentGlassPalette()
+    // Rotate Spotlight selection deterministically once per calendar day
     val spotlightCards = remember(shelves) {
-        shelves.flatMap { it.items }
+        val pool = shelves.flatMap { it.items }
             .filter { !it.thumbnailUrl.isNullOrBlank() && (it.videoId != null || it.browseId != null) }
             .distinctBy { it.id }
-            .take(6)
+        if (pool.size <= 6) pool
+        else {
+            val daySeed = (System.currentTimeMillis() / 86_400_000L).toInt()
+            val offset = ((daySeed % pool.size) + pool.size) % pool.size
+            (pool.drop(offset) + pool.take(offset)).take(6)
+        }
     }
 
     LazyColumn(
@@ -296,7 +302,7 @@ fun HomeScreen(
                 ) {
                     Text("Unable to load feed", color = palette.textPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                     Text(
-                        "Resona is waiting for a connection. Check Wi-Fi or retry.",
+                        "Check your connection and retry.",
                         color = palette.textMuted,
                         fontSize = 13.sp,
                     )
@@ -527,7 +533,7 @@ private fun MobileSpotlightBanner(
                     contentDescription = card.title,
                     cornerRadius = 0.dp,
                     networkMonitor = networkMonitor,
-                    targetSizePx = 720,
+                    targetSizePx = 1080,
                     modifier = Modifier.fillMaxSize(),
                 )
                 Box(

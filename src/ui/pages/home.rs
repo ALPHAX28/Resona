@@ -26,7 +26,7 @@ pub fn hero_hd_url(url: &str) -> String {
     if (url.contains("googleusercontent.com") || url.contains("yt3.ggpht.com"))
         && let Some(eq_idx) = url.rfind('=')
     {
-        return format!("{}=w900-h900-l95-rj", &url[..eq_idx]);
+        return format!("{}=w1080-h1080-l95-rj", &url[..eq_idx]);
     }
     url.to_string()
 }
@@ -111,7 +111,11 @@ pub fn render(
     }
 
     let total_heroes = hero_candidates.len().max(1);
-    let active_ix = app.hero_index % total_heroes;
+    let day_seed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| (d.as_secs() / 86_400) as usize)
+        .unwrap_or(0);
+    let active_ix = (app.hero_index + day_seed) % total_heroes;
     let featured = hero_candidates.get(active_ix).cloned();
     let preview_cards: Vec<(usize, MediaCardItem)> = (1..=2)
         .filter_map(|offset| {

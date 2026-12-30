@@ -18,7 +18,7 @@ enum class BackdropStyle(val label: String) {
 
 @Serializable
 enum class AudioQualityPref(val label: String) {
-    BEST_M4A("Best Audio (M4A/AAC)"),
+    BEST_M4A("Best Audio"),
     BALANCED("Data Saver"),
 }
 
@@ -51,6 +51,7 @@ enum class DiscoverTab(val label: String) {
 enum class LibraryTab(val label: String) {
     PLAYLISTS("Playlists"),
     SONGS("Songs"),
+    DOWNLOADS("Downloads"),
     ALBUMS("Albums"),
     ARTISTS("Artists"),
     PODCASTS("Podcasts"),
@@ -128,6 +129,7 @@ data class AppConfig(
     val prefetchNextTrack: Boolean = true,
     val autoplayRadio: Boolean = true,
     val persistentSlowRetry: Boolean = true,
+    val allowExplicit: Boolean = true,
     val audioQuality: AudioQualityPref = AudioQualityPref.BEST_M4A,
     val countryCode: String = "IN",
     val cacheLimitMb: Int = 1024,

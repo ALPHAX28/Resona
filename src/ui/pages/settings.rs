@@ -342,14 +342,24 @@ pub fn render(
         ))
         .child(setting_switch(
             "set-prefetch",
-            "Pre-fetch Next Track Stream",
-            "Prepare upcoming track audio URL in background for instant skips",
+            "Pre-fetch Next Track",
+            "Prepare upcoming tracks for faster skips",
             app.config.prefetch_next_track,
             palette,
             cx.listener(|this, next: &bool, _, cx| {
                 this.config.prefetch_next_track = *next;
                 this.config.save();
                 cx.notify();
+            }),
+        ))
+        .child(setting_switch(
+            "set-allow-explicit",
+            "Allow Explicit Content",
+            "Show explicit tracks in search and recommendations",
+            app.config.allow_explicit,
+            palette,
+            cx.listener(|this, next: &bool, _, cx| {
+                this.set_allow_explicit(*next, cx);
             }),
         ))
         .child(
@@ -451,6 +461,34 @@ pub fn render(
                 .justify_between()
                 .gap_3()
                 .child(
+                    h_flex()
+                        .gap_2p5()
+                        .items_center()
+                        .child(
+                            div()
+                                .text_size(px(14.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(palette.text_primary)
+                                .child("Downloads"),
+                        )
+                        .child(pill_badge(format!("{:.1} MB", app.downloads_mb()), palette)),
+                )
+                .child(
+                    compact_action_pill("clear-downloads", AppIcon::Trash, "Clear Downloads", false, palette)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.clear_downloads(window, cx);
+                        })),
+                ),
+        )
+        .child(
+            h_flex()
+                .pt_3()
+                .border_t_1()
+                .border_color(palette.subtle_border)
+                .items_center()
+                .justify_between()
+                .gap_3()
+                .child(
                     v_flex()
                         .gap_0p5()
                         .child(
@@ -465,9 +503,9 @@ pub fn render(
                                 .text_size(px(12.5))
                                 .text_color(palette.text_muted)
                                 .child(if app.config.eq_enabled {
-                                    format!("Active preset: {}", app.config.eq_preset)
+                                    format!("Preset: {}", app.config.eq_preset)
                                 } else {
-                                    "Currently off — tap to shape frequencies".to_string()
+                                    "Flat bypass".to_string()
                                 }),
                         ),
                 )

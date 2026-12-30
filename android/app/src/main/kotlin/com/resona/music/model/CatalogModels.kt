@@ -45,8 +45,18 @@ data class TrackItem(
 }
 
 private val PLAY_STATS_REGEX = Regex(
-    """(?i)\s*[•·]\s*[\d.,]+\s*[KMBT]?\s*(?:plays?|views?|monthly listeners?|listeners?|watching)\b.*|\b[\d.,]+\s*[KMBT]?\s*(?:plays?|views?|monthly listeners?|listeners?)\b""",
+    """(?i)\s*[•·]\s*[\d.,]+\s*[KMBT]?\s*(?:plays?|views?|monthly listeners?|monthly audience|audience|listeners?|subscribers?|watching)\b.*|\b[\d.,]+\s*[KMBT]?\s*(?:plays?|views?|monthly listeners?|monthly audience|audience|listeners?|subscribers?|watching)\b""",
 )
+
+private val SAFE_VIDEO_ID_REGEX = Regex("^[A-Za-z0-9_-]{4,64}$")
+
+fun isValidVideoId(raw: String?): Boolean =
+    !raw.isNullOrBlank() && SAFE_VIDEO_ID_REGEX.matches(raw.trim())
+
+fun isSafeHttpsUrl(raw: String?): Boolean {
+    val clean = raw?.trim().orEmpty()
+    return clean.startsWith("https://", ignoreCase = true) && !clean.contains('\n') && !clean.contains('\r')
+}
 
 fun stripPlayStatsText(raw: String): String =
     raw.replace(PLAY_STATS_REGEX, "")
@@ -54,7 +64,7 @@ fun stripPlayStatsText(raw: String): String =
         .map { it.trim() }
         .filter { seg ->
             seg.isNotEmpty() &&
-                !seg.matches(Regex("""(?i).*?\b(plays?|views?|listeners?)\b.*"""))
+                !seg.matches(Regex("""(?i).*?\b(plays?|views?|monthly audience|audience|listeners?|subscribers?)\b.*"""))
         }
         .joinToString(" · ")
         .trim(',', ' ', '·', '•')

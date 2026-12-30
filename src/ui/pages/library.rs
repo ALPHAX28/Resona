@@ -330,7 +330,7 @@ fn render_recent_section(
                                         .text_size(px(13.))
                                         .text_color(palette.text_muted)
                                         .child(format!(
-                                            "{} track{} · Tracked after 5s of playback",
+                                            "{} song{}",
                                             tracks.len(),
                                             if tracks.len() == 1 { "" } else { "s" }
                                         )),
@@ -409,6 +409,166 @@ fn render_recent_section(
         ));
     }
 
+    box_v.into_any_element()
+}
+
+fn render_downloads_section(
+    app: &mut PulseMusicApp,
+    content_width: f32,
+    cx: &mut Context<PulseMusicApp>,
+) -> AnyElement {
+    let palette = GlassPalette::from_app(app.active_accent, app.config.backdrop, cx);
+    let tracks = app.downloads.tracks();
+    let show_alb = content_width >= 920.0;
+    let total_mb = app.downloads_mb();
+
+    let banner = glass_card(palette)
+        .p_5()
+        .rounded(px(20.))
+        .bg(linear_gradient(
+            135.,
+            linear_color_stop(palette.accent.opacity(if palette.is_dark { 0.22 } else { 0.13 }), 0.0),
+            linear_color_stop(palette.card_bg.opacity(0.80), 1.0),
+        ))
+        .child(
+            h_flex()
+                .w_full()
+                .min_w_0()
+                .items_center()
+                .justify_between()
+                .flex_wrap()
+                .gap_4()
+                .child(
+                    h_flex()
+                        .items_center()
+                        .gap_4()
+                        .min_w_0()
+                        .child(
+                            div()
+                                .size(px(68.))
+                                .flex_shrink_0()
+                                .rounded(px(16.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .bg(linear_gradient(
+                                    135.,
+                                    linear_color_stop(palette.accent, 0.0),
+                                    linear_color_stop(palette.accent.opacity(0.55), 1.0),
+                                ))
+                                .shadow_lg()
+                                .child(Icon::new(AppIcon::ArrowDown).large().text_color(palette.cta_fg)),
+                        )
+                        .child(
+                            v_flex()
+                                .gap_1()
+                                .min_w_0()
+                                .child(
+                                    h_flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(
+                                            div()
+                                                .text_size(px(26.))
+                                                .line_height(px(30.))
+                                                .font_weight(FontWeight::EXTRA_BOLD)
+                                                .text_color(palette.text_primary)
+                                                .child("Downloads"),
+                                        )
+                                        .child(pill_badge("Offline", palette)),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(13.))
+                                        .text_color(palette.text_muted)
+                                        .child(format!(
+                                            "{} song{} · {total_mb:.1} MB",
+                                            tracks.len(),
+                                            if tracks.len() == 1 { "" } else { "s" }
+                                        )),
+                                ),
+                        ),
+                )
+                .when(!tracks.is_empty(), |this| {
+                    let play_list = tracks.clone();
+                    let shuf_list = tracks.clone();
+                    this.child(
+                        h_flex()
+                            .items_center()
+                            .gap_2p5()
+                            .flex_wrap()
+                            .child(
+                                primary_cta_pill("dl-play-all", AppIcon::Play, "Play All", palette)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if let Some(first) = play_list.first().cloned() {
+                                            this.play_track(first, Some(play_list.clone()), false, cx);
+                                        }
+                                    })),
+                            )
+                            .child(
+                                glass_cta_pill(
+                                    "dl-shuffle-all",
+                                    AppIcon::Shuffle,
+                                    "Shuffle",
+                                    false,
+                                    palette,
+                                )
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    let mut list = shuf_list.clone();
+                                    rotate_for_shuffle(&mut list);
+                                    if let Some(first) = list.first().cloned() {
+                                        this.shuffle = true;
+                                        this.play_track(first, Some(list), false, cx);
+                                    }
+                                })),
+                            )
+                            .child(
+                                glass_cta_pill(
+                                    "dl-clear-all",
+                                    AppIcon::Trash,
+                                    "Clear",
+                                    false,
+                                    palette,
+                                )
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.clear_downloads(window, cx);
+                                })),
+                            ),
+                    )
+                }),
+        );
+
+    let mut box_v = v_flex().w_full().min_w_0().gap_4().child(banner);
+    if tracks.is_empty() {
+        box_v = box_v.child(library_empty_card(
+            AppIcon::ArrowDown,
+            "No downloads yet",
+            "Save tracks with the download icon to listen offline.",
+            "lib-dl-explore",
+            AppIcon::Compass,
+            "Discover Music",
+            palette,
+            cx,
+            |this, window, cx| this.navigate(Route::Explore, window, cx),
+        ));
+    } else {
+        let queue_src = tracks.clone();
+        box_v = box_v.child(v_flex().w_full().min_w_0().gap_1().children(
+            tracks.into_iter().enumerate().map(|(ix, tr)| {
+                track_row(
+                    "lib-dl-row",
+                    ix,
+                    tr,
+                    queue_src.clone(),
+                    true,
+                    show_alb,
+                    palette,
+                    app,
+                    cx,
+                )
+            }),
+        ));
+    }
     box_v.into_any_element()
 }
 
@@ -541,6 +701,9 @@ pub fn render(
         LibraryTab::Songs => {
             let synced = app.synced_songs();
             page = page.child(render_songs_section(app, synced, content_width, cx));
+        }
+        LibraryTab::Downloads => {
+            page = page.child(render_downloads_section(app, content_width, cx));
         }
         LibraryTab::Albums => {
             if app.config.saved_albums.is_empty() {

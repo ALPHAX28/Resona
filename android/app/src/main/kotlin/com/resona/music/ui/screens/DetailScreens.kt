@@ -113,7 +113,7 @@ fun ArtistScreen(
                     contentDescription = data.name,
                     cornerRadius = 0.dp,
                     networkMonitor = networkMonitor,
-                    targetSizePx = 720,
+                    targetSizePx = 1080,
                     modifier = Modifier.fillMaxSize(),
                 )
                 Box(
@@ -141,9 +141,6 @@ fun ArtistScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(data.name, color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2)
-                    data.subscribers?.let {
-                        Text(it, color = Color.White.copy(alpha = 0.78f), fontSize = 13.sp)
-                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (data.topSongs.isNotEmpty()) {
                             FrostedPillButton(
@@ -227,9 +224,22 @@ fun ArtistScreen(
         if (data.albums.isNotEmpty()) {
             item(key = "art-albums") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Albums & Singles", color = palette.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 18.dp))
+                    Text("Albums", color = palette.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 18.dp))
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(data.albums, key = { "aa_${it.id}" }) { card ->
+                            MediaGridCard(card, networkMonitor, onClick = { onOpenCard(card) }, modifier = Modifier.width(146.dp))
+                        }
+                    }
+                }
+            }
+        }
+
+        if (data.singles.isNotEmpty()) {
+            item(key = "art-singles") {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Singles & EPs", color = palette.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 18.dp))
+                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(data.singles, key = { "as_${it.id}" }) { card ->
                             MediaGridCard(card, networkMonitor, onClick = { onOpenCard(card) }, modifier = Modifier.width(146.dp))
                         }
                     }

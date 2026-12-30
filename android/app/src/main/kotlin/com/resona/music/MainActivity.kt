@@ -169,6 +169,9 @@ fun ResonaRootApp(vm: ResonaViewModel) {
     val lyricsLoading by vm.lyricsLoading.collectAsStateWithLifecycle()
     val loadingMoreQueue by vm.loadingMoreQueue.collectAsStateWithLifecycle()
     val activeSheet by vm.activeSheet.collectAsStateWithLifecycle()
+    val downloadedTracks by vm.downloadedTracks.collectAsStateWithLifecycle()
+    val downloadingIds by vm.downloadingIds.collectAsStateWithLifecycle()
+    val downloadedIds = remember(downloadedTracks) { downloadedTracks.mapTo(HashSet()) { it.videoId } }
 
     var toastText by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
@@ -316,11 +319,11 @@ fun ResonaRootApp(vm: ResonaViewModel) {
                                     onOpenCard = vm::openCard,
                                     onEnqueueCard = vm::enqueueCard,
                                     onQuickMoodSearch = { mood ->
-                                        vm.openSearch()
-                                        vm.submitSearch("$mood music")
+                                        vm.openMood(mood)
                                     },
                                     onViewAllRecent = {
-                                        vm.navigate(ResonaScreenRoute.History)
+                                        vm.selectLibraryTab(LibraryTab.RECENT)
+                                        vm.selectMainTab(MainTab.LIBRARY)
                                     },
                                 )
 
@@ -370,6 +373,11 @@ fun ResonaRootApp(vm: ResonaViewModel) {
                                     bottomPadding = bottomDockClearance,
                                     onBack = { vm.goBack() },
                                     onOpenCard = vm::openCard,
+                                    activeVideoId = playback.activeTrack?.videoId,
+                                    isBuffering = playback.isLoadingOrBuffering,
+                                    onPlayTrack = vm::playTrack,
+                                    onEnqueueTrack = vm::enqueueTrack,
+                                    onTrackMore = { vm.openSheet(ActiveBottomSheet.TrackActions(it)) },
                                 )
 
                                 ResonaScreenRoute.Library -> LibraryScreen(
@@ -389,8 +397,11 @@ fun ResonaRootApp(vm: ResonaViewModel) {
                                     onOpenCard = vm::openCard,
                                     onClearRecent = {
                                         vm.repo.clearRecentlyPlayed()
-                                        vm.showToast("Recently played history cleared")
+                                        vm.showToast("Playback history cleared")
                                     },
+                                    downloadedTracks = downloadedTracks,
+                                    onRemoveDownload = vm::removeDownload,
+                                    onClearDownloads = vm::clearDownloads,
                                 )
 
                                 ResonaScreenRoute.Liked -> LikedSongsScreen(
@@ -489,7 +500,7 @@ fun ResonaRootApp(vm: ResonaViewModel) {
                                     onSetAudioQuality = vm::setAudioQuality,
                                     onSetPrefetch = vm::setPrefetch,
                                     onSetAutoplayRadio = vm::setAutoplayRadio,
-                                    onSetPersistentRetry = vm::setPersistentRetry,
+                                    onSetAllowExplicit = vm::setAllowExplicit,
                                     onOpenEqualizer = vm::launchSystemEqualizer,
                                     onOpenSleepTimer = { vm.openSheet(ActiveBottomSheet.SleepTimer) },
                                     onExportJson = vm.repo::exportBackupJson,
@@ -497,6 +508,9 @@ fun ResonaRootApp(vm: ResonaViewModel) {
                                     onShowToast = vm::showToast,
                                     onClearAudioCache = vm::clearAudioCache,
                                     onClearImageCache = vm::clearImageCache,
+                                    downloadsMb = vm.downloadsMb(),
+                                    downloadsCount = downloadedTracks.size,
+                                    onClearDownloads = vm::clearDownloads,
                                 )
                             }
                         }
@@ -538,6 +552,7 @@ fun ResonaRootApp(vm: ResonaViewModel) {
                                 onEnqueueTrack = vm::enqueueTrack,
                                 onTrackMore = { vm.openSheet(ActiveBottomSheet.TrackActions(it)) },
                                 onOpenCard = vm::openCard,
+                                onOpenMood = { mood -> vm.openMood(mood) },
                             )
                         }
                     }
@@ -647,7 +662,10 @@ fun ResonaRootApp(vm: ResonaViewModel) {
             onAddToPlaylist = vm::addTrackToPlaylist,
             onCreatePlaylist = vm::createPlaylist,
             onSetSleepTimer = vm.player::setSleepTimerMinutes,
-            onOpenExternalEqualizer = vm::tryOpenExternalEqualizer,
+            downloadedIds = downloadedIds,
+            downloadingIds = downloadingIds,
+            onToggleDownload = vm::toggleDownload,
+            onFetchArtistPreview = vm::fetchArtistPreview,
         )
 
         // Floating Toast Feedback Pill

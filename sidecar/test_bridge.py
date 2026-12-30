@@ -37,6 +37,14 @@ def main() -> int:
     )
 
     try:
+        import ytm_bridge
+        assert ytm_bridge._strip_stats_text("92.5M monthly audience · 109K subscribers") == ""
+        assert ytm_bridge._is_valid_video_id("qDIQ6HXu5Rg") is True
+        assert ytm_bridge._is_valid_video_id("../secret") is False
+        assert ytm_bridge._is_safe_https_url("https://rr1.googlevideo.com/videoplayback?id=1") is True
+        assert ytm_bridge._is_safe_https_url("http://example.com/a") is False
+        assert ytm_bridge._is_safe_https_url("https://example.com/a\r\nX: 1") is False
+
         ping = call(proc, 1, "ping", {})
         assert ping.get("ok") is True
         print("ping:", ping)

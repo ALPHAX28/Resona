@@ -81,6 +81,9 @@ fun LibraryScreen(
     onTrackMore: (TrackItem) -> Unit,
     onOpenCard: (MediaCardItem) -> Unit,
     onClearRecent: () -> Unit,
+    downloadedTracks: List<TrackItem> = emptyList(),
+    onRemoveDownload: (String) -> Unit = {},
+    onClearDownloads: () -> Unit = {},
 ) {
     val palette = currentGlassPalette()
     val cols = if (isCompactWidth) 2 else 4
@@ -184,8 +187,8 @@ fun LibraryScreen(
                 if (config.localPlaylists.isEmpty()) {
                     item(key = "lib-pl-empty") {
                         EmptyLibraryNotice(
-                            title = "Create your first playlist",
-                            body = "Tap New Playlist or use Add to Playlist on any song to build custom mixes on your device.",
+                            title = "No playlists yet",
+                            body = "Create a playlist to organize your songs.",
                             ctaText = "Create Playlist",
                             onCta = onOpenNewPlaylist,
                         )
@@ -217,8 +220,8 @@ fun LibraryScreen(
                 if (syncedSongs.isEmpty()) {
                     item {
                         EmptyLibraryNotice(
-                            title = "No songs synced yet",
-                            body = "Play songs for 5+ seconds or heart tracks to build your instant on-device library.",
+                            title = "No songs yet",
+                            body = "Played and liked songs appear here.",
                         )
                     }
                 } else {
@@ -233,6 +236,93 @@ fun LibraryScreen(
                                 onAddQueue = { onEnqueueTrack(track) },
                                 onMore = { onTrackMore(track) },
                             )
+                        }
+                    }
+                }
+            }
+
+            LibraryTab.DOWNLOADS -> {
+                if (downloadedTracks.isEmpty()) {
+                    item {
+                        EmptyLibraryNotice(
+                            title = "No downloads yet",
+                            body = "Download songs from the menu to play offline.",
+                        )
+                    }
+                } else {
+                    item(key = "dl-bar") {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "${downloadedTracks.size} downloaded song${if (downloadedTracks.size == 1) "" else "s"}",
+                                    color = palette.textMuted,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                FrostedPillButton(
+                                    text = "Clear",
+                                    leadingIcon = Icons.Rounded.DeleteOutline,
+                                    compact = true,
+                                    onClick = onClearDownloads,
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                FrostedPillButton(
+                                    text = "Play All",
+                                    leadingIcon = Icons.Rounded.PlayArrow,
+                                    primary = true,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { onPlayTrack(downloadedTracks.first(), downloadedTracks) },
+                                )
+                                FrostedPillButton(
+                                    text = "Shuffle",
+                                    leadingIcon = Icons.Rounded.Shuffle,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        val sh = downloadedTracks.shuffled()
+                                        onPlayTrack(sh.first(), sh)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    items(downloadedTracks, key = { "ld_${it.videoId}" }) { track ->
+                        Row(
+                            modifier = Modifier.padding(start = 8.dp, end = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(modifier = Modifier.weight(1f)) {
+                                TrackRowItem(
+                                    track = track,
+                                    isActive = track.videoId == activeVideoId,
+                                    isBuffering = isBuffering,
+                                    networkMonitor = networkMonitor,
+                                    onPlay = { onPlayTrack(track, downloadedTracks) },
+                                    onAddQueue = { onEnqueueTrack(track) },
+                                    onMore = { onTrackMore(track) },
+                                )
+                            }
+                            IconButton(
+                                onClick = { onRemoveDownload(track.videoId) },
+                                modifier = Modifier.size(34.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = "Remove download",
+                                    tint = palette.textMuted,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -302,31 +392,55 @@ fun LibraryScreen(
                 if (config.recentlyPlayed.isEmpty()) {
                     item {
                         EmptyLibraryNotice(
-                            title = "No recently played tracks",
-                            body = "Songs you listen to for at least 5 seconds automatically appear here (instant skips are ignored).",
+                            title = "No history yet",
+                            body = "Recently played songs appear here.",
                         )
                     }
                 } else {
                     item(key = "rec-bar") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
+                        Column(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Text(
-                                text = "${config.recentlyPlayed.size} played tracks",
-                                color = palette.textMuted,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                            )
-                            FrostedPillButton(
-                                text = "Clear",
-                                leadingIcon = Icons.Rounded.DeleteOutline,
-                                compact = true,
-                                onClick = onClearRecent,
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "${config.recentlyPlayed.size} song${if (config.recentlyPlayed.size == 1) "" else "s"}",
+                                    color = palette.textMuted,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                FrostedPillButton(
+                                    text = "Clear All",
+                                    leadingIcon = Icons.Rounded.DeleteOutline,
+                                    compact = true,
+                                    onClick = onClearRecent,
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                FrostedPillButton(
+                                    text = "Play All",
+                                    leadingIcon = Icons.Rounded.PlayArrow,
+                                    primary = true,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { onPlayTrack(config.recentlyPlayed.first(), config.recentlyPlayed) },
+                                )
+                                FrostedPillButton(
+                                    text = "Shuffle",
+                                    leadingIcon = Icons.Rounded.Shuffle,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        val sh = config.recentlyPlayed.shuffled()
+                                        onPlayTrack(sh.first(), sh)
+                                    },
+                                )
+                            }
                         }
                     }
                     items(config.recentlyPlayed, key = { "lr_${it.videoId}" }) { track ->
@@ -514,8 +628,8 @@ fun LikedSongsScreen(
         if (filtered.isEmpty()) {
             item(key = "liked-empty") {
                 EmptyLibraryNotice(
-                    title = if (likedTracks.isEmpty()) "No liked songs yet" else "No matching songs",
-                    body = if (likedTracks.isEmpty()) "Tap the Heart icon on any track or mini-player to save your favorites here." else "Try a different search filter.",
+                    title = if (likedTracks.isEmpty()) "No liked songs yet" else "No matches",
+                    body = if (likedTracks.isEmpty()) "Liked songs appear here." else "Try another search term.",
                 )
             }
         } else {
@@ -587,7 +701,7 @@ fun HistoryScreen(
                     fontWeight = FontWeight.ExtraBold,
                 )
                 Text(
-                    text = "${recentTracks.size} played song${if (recentTracks.size == 1) "" else "s"} recorded (excludes instant skips)",
+                    text = "${recentTracks.size} song${if (recentTracks.size == 1) "" else "s"}",
                     color = palette.textMuted,
                     fontSize = 13.sp,
                 )
@@ -620,8 +734,8 @@ fun HistoryScreen(
         if (recentTracks.isEmpty()) {
             item(key = "hist-empty") {
                 EmptyLibraryNotice(
-                    title = "No playback history yet",
-                    body = "Play any song for 5+ seconds and your complete listening history will appear here.",
+                    title = "No history yet",
+                    body = "Recently played songs appear here.",
                 )
             }
         } else {

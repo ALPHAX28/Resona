@@ -55,7 +55,7 @@ impl TrackItem {
     }
 }
 
-/// Strips play counts, view counts, and listener counts from cached or upstream strings.
+/// Strips play counts, view counts, subscriber, audience, and listener counts from cached or upstream strings.
 pub fn strip_play_stats_text(raw: &str) -> String {
     let mut kept: Vec<String> = Vec::new();
     for seg in raw.split(['•', '·']) {
@@ -67,7 +67,15 @@ pub fn strip_play_stats_text(raw: &str) -> String {
         let has_stat_word = lower.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| {
             matches!(
                 w,
-                "play" | "plays" | "view" | "views" | "listener" | "listeners" | "subscriber" | "subscribers"
+                "play"
+                    | "plays"
+                    | "view"
+                    | "views"
+                    | "listener"
+                    | "listeners"
+                    | "audience"
+                    | "subscriber"
+                    | "subscribers"
             )
         });
         let has_digit = trimmed.chars().any(|c| c.is_ascii_digit());
@@ -79,6 +87,30 @@ pub fn strip_play_stats_text(raw: &str) -> String {
     kept.join(" · ")
         .trim_matches(|c: char| c == ',' || c == ' ' || c == '·' || c == '•')
         .to_string()
+}
+
+/// Validates a track/video identifier before using it in local file paths or upstream URLs.
+pub fn is_valid_video_id(id: &str) -> bool {
+    let len = id.len();
+    (4..=64).contains(&len)
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// Allows only well-formed HTTPS URLs with no control characters.
+pub fn is_safe_https_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    if trimmed.is_empty()
+        || !trimmed.starts_with("https://")
+        || trimmed.contains('\r')
+        || trimmed.contains('\n')
+    {
+        return false;
+    }
+    let rest = &trimmed["https://".len()..];
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    !host.is_empty() && !host.contains(' ') && !host.contains('\\')
 }
 
 /// Normalized media card used inside Home shelves, Explore, Search, Artist discography, and Library.

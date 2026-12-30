@@ -41,6 +41,7 @@ class UnifiedBackupTest {
             prefetchNextTrack = true,
             autoplayRadio = false,
             persistentSlowRetry = true,
+            allowExplicit = false,
             audioQuality = AudioQualityPref.BALANCED,
             countryCode = "IN",
             cacheLimitMb = 2048,
@@ -79,6 +80,7 @@ class UnifiedBackupTest {
         assertEquals(original.backdrop, restored.backdrop)
         assertEquals(original.dynamicAlbumAccent, restored.dynamicAlbumAccent)
         assertEquals(original.autoplayRadio, restored.autoplayRadio)
+        assertEquals(original.allowExplicit, restored.allowExplicit)
         assertEquals(original.audioQuality, restored.audioQuality)
         assertEquals(original.cacheLimitMb, restored.cacheLimitMb)
         assertEquals("Arnab", restored.profile.displayName)

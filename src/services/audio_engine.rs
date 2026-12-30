@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     fs::{self, File},
     io::{self, BufReader, Read, Seek, SeekFrom},
     path::PathBuf,
@@ -7,16 +7,20 @@ use std::{
         Arc, Condvar, Mutex,
         atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     },
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::{Context, Result};
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue, RANGE};
 use rodio::{Decoder, DeviceSinkBuilder, MixerDeviceSink, Player, Source};
 
+use crate::models::{is_safe_https_url, is_valid_video_id};
+
 const INITIAL_CHUNK_BYTES: usize = 524_288; // 512 KB: ~30s AAC audio + complete MP4 moov/sidx header
 const STREAM_CHUNK_BYTES: usize = 1_048_576; // 1 MB per progressive Range request
 const TAIL_PROBE_BYTES: u64 = 131_072;
+const CACHE_TTL_SECS: u64 = 10 * 24 * 60 * 60;
+const CACHE_TIMESTAMPS_FILE: &str = "cache_timestamps.json";
 
 /// Live audio telemetry snapshot polled by the GPUI player bar & visualizer.
 #[derive(Clone, Debug)]
@@ -393,6 +397,115 @@ impl AudioEngine {
         }
     }
 
+    fn timestamps_path(&self) -> PathBuf {
+        self.cache_dir.join(CACHE_TIMESTAMPS_FILE)
+    }
+
+    fn load_timestamps(&self) -> HashMap<String, u64> {
+        fs::read_to_string(self.timestamps_path())
+            .ok()
+            .and_then(|s| serde_json::from_str::<HashMap<String, u64>>(&s).ok())
+            .unwrap_or_default()
+    }
+
+    fn save_timestamps(&self, map: &HashMap<String, u64>) {
+        let path = self.timestamps_path();
+        let tmp = self.cache_dir.join("cache_timestamps.json.tmp");
+        if let Ok(json) = serde_json::to_string(map)
+            && fs::write(&tmp, json.as_bytes()).is_ok()
+            && fs::rename(&tmp, &path).is_err()
+        {
+            let _ = fs::write(&path, json.as_bytes());
+            let _ = fs::remove_file(&tmp);
+        }
+    }
+
+    pub fn touch_cache(&self, video_id: &str) {
+        if !is_valid_video_id(video_id) {
+            return;
+        }
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let mut map = self.load_timestamps();
+        map.insert(video_id.to_string(), now);
+        self.save_timestamps(&map);
+    }
+
+    pub fn find_cached_file(&self, video_id: &str) -> Option<PathBuf> {
+        if !is_valid_video_id(video_id) {
+            return None;
+        }
+        for ext in ["m4a", "webm", "opus", "mp3", "mp4"] {
+            let p = self.cache_dir.join(format!("{video_id}.{ext}"));
+            if fs::metadata(&p)
+                .ok()
+                .is_some_and(|m| m.is_file() && m.len() > 4096)
+            {
+                return Some(p);
+            }
+        }
+        None
+    }
+
+    pub fn evict_expired_cache(&self, protected_ids: &HashSet<String>) -> usize {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let mut map = self.load_timestamps();
+        let mut removed = 0usize;
+        if let Ok(entries) = fs::read_dir(&self.cache_dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                    continue;
+                };
+                if name == CACHE_TIMESTAMPS_FILE || name.ends_with(".tmp") {
+                    continue;
+                }
+                let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+                    continue;
+                };
+                if protected_ids.contains(stem) {
+                    continue;
+                }
+                let last_seen = map.get(stem).copied().unwrap_or_else(|| {
+                    entry
+                        .metadata()
+                        .ok()
+                        .and_then(|m| m.modified().ok())
+                        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                        .map(|d| d.as_secs())
+                        .unwrap_or(now)
+                });
+                map.entry(stem.to_string()).or_insert(last_seen);
+                if now.saturating_sub(last_seen) > CACHE_TTL_SECS
+                    && fs::remove_file(&path).is_ok()
+                {
+                    map.remove(stem);
+                    removed += 1;
+                }
+            }
+        }
+        self.save_timestamps(&map);
+        removed
+    }
+
+    pub fn play_local_path(
+        &self,
+        token: u64,
+        path: &std::path::Path,
+        fallback_duration: Option<u64>,
+        volume: f32,
+    ) -> Result<()> {
+        if self.track_token.load(Ordering::Relaxed) != token {
+            return Ok(());
+        }
+        self.play_file_decoded(token, path, fallback_duration, volume)
+    }
+
     fn cancel_active_stream(&self) {
         if let Some(prev) = self.active_stream.lock().unwrap().take() {
             let (lock, cvar) = &*prev;
@@ -443,7 +556,14 @@ impl AudioEngine {
             }
         }
 
-        let safe_ext = stream.ext.as_deref().unwrap_or("m4a");
+        let safe_ext = stream
+            .ext
+            .as_deref()
+            .filter(|e| e.chars().all(|c| c.is_ascii_alphanumeric()))
+            .unwrap_or("m4a");
+        if !is_valid_video_id(&stream.video_id) {
+            anyhow::bail!("Invalid track identifier");
+        }
         let cached_path = self
             .cache_dir
             .join(format!("{}.{safe_ext}", stream.video_id));
@@ -477,7 +597,7 @@ impl AudioEngine {
         fallback_duration: Option<u64>,
         volume: f32,
     ) -> Result<()> {
-        if stream.url.is_empty() {
+        if stream.url.is_empty() || !is_safe_https_url(&stream.url) {
             anyhow::bail!("Audio stream URL unavailable for {}", stream.video_id);
         }
 
