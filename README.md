@@ -70,7 +70,7 @@ Pre-built binaries are published on the [GitHub Releases](https://github.com/ALP
 
 ```mermaid
 flowchart LR
-    subgraph Desktop["Windows Desktop (c:/.../PulseMusic)"]
+    subgraph Desktop["Windows Desktop (src/, sidecar/, installer/)"]
         GPUI["Rust + GPUI Kit UI\n(src/ui, src/app_state.rs)"]
         Audio["rodio + symphonia\nBiquad EQ DSP\n(src/services/audio_engine.rs)"]
         HTTP["20-Worker Priority\nImage Client\n(http_client_impl.rs)"]
