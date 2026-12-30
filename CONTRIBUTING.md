@@ -21,6 +21,8 @@ When submitting changes, please keep these core design rules intact:
 
 ## Local Checks Before Opening a PR
 
+Always add or update relevant unit tests alongside feature changes or bug fixes, and periodically review coverage across all three suites (sidecar, Desktop Rust, and Android Kotlin). Every PR and merge to `main` is strictly gated by these suites in GitHub Actions.
+
 ### Desktop & Sidecar
 ```powershell
 python -m py_compile sidecar\ytm_bridge.py

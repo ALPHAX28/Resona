@@ -4,11 +4,12 @@ description: Local project-specific rules for Resona (keep docs synced with feat
 
 # Resona — Local Project Rules
 
-## 1. Keep Documentation in Sync With Every Feature Change
+## 1. Keep Documentation & Tests in Sync With Every Feature Change
 Whenever you **add, change, or remove** a feature, setting, build command, dependency, platform target, or architectural component in Resona:
 - Automatically update [README.md](README.md) so feature lists, downloads, architecture diagrams, repository layout, and build commands stay accurate.
 - Update [CHANGELOG.md](CHANGELOG.md) under the active unreleased section or target platform version.
 - Update [CONTRIBUTING.md](CONTRIBUTING.md) or `.github/` templates whenever branch workflow, verification commands, or PR checklists change.
+- **Keep tests updated:** Add or update unit/integration tests alongside feature changes and bug fixes, and periodically audit and expand coverage across Python (`sidecar/test_bridge.py`, `.github/scripts/prepare_release.py`), Rust (`cargo test`), and Android (`./gradlew testDebugUnitTest`) so the test-gated CI/CD pipeline catches regressions before any release build runs.
 - Do not leave outdated references to removed features or deprecated branding (`PulseMusic`) in documentation or user-facing UI.
 
 ## 2. Branding & Repository Conventions
