@@ -1,0 +1,255 @@
+package com.resona.music.model
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class ArtistRef(
+    val name: String = "",
+    val id: String? = null,
+)
+
+@Serializable
+data class AlbumRef(
+    val name: String = "",
+    val id: String? = null,
+)
+
+@Serializable
+data class TrackItem(
+    val videoId: String = "",
+    val title: String = "",
+    val artists: List<ArtistRef> = emptyList(),
+    val album: AlbumRef? = null,
+    val duration: String? = null,
+    val durationSeconds: Long? = null,
+    val thumbnailUrl: String? = null,
+    val isExplicit: Boolean = false,
+    val likeStatus: String? = null,
+    val setVideoId: String? = null,
+    val playlistId: String? = null,
+    val plays: String? = null,
+    val resultType: String = "song",
+) {
+    fun artistLine(): String {
+        if (artists.isEmpty()) return "Unknown Artist"
+        val cleaned = artists.mapNotNull { ref ->
+            stripPlayStatsText(ref.name).takeIf { it.isNotBlank() }
+        }
+        return cleaned.joinToString(", ").ifBlank { "Unknown Artist" }
+    }
+
+    val isOfficialMusic: Boolean
+        get() = resultType.equals("song", ignoreCase = true) ||
+            resultType.equals("music", ignoreCase = true) ||
+            resultType.isBlank()
+}
+
+private val PLAY_STATS_REGEX = Regex(
+    """(?i)\s*[•·]\s*[\d.,]+\s*[KMBT]?\s*(?:plays?|views?|monthly listeners?|listeners?|watching)\b.*|\b[\d.,]+\s*[KMBT]?\s*(?:plays?|views?|monthly listeners?|listeners?)\b""",
+)
+
+fun stripPlayStatsText(raw: String): String =
+    raw.replace(PLAY_STATS_REGEX, "")
+        .split('•', '·')
+        .map { it.trim() }
+        .filter { seg ->
+            seg.isNotEmpty() &&
+                !seg.matches(Regex("""(?i).*?\b(plays?|views?|listeners?)\b.*"""))
+        }
+        .joinToString(" · ")
+        .trim(',', ' ', '·', '•')
+
+@Serializable
+data class MediaCardItem(
+    val kind: String = "song",
+    val id: String = "",
+    val title: String = "",
+    val subtitle: String = "",
+    val thumbnailUrl: String? = null,
+    val browseId: String? = null,
+    val videoId: String? = null,
+    val playlistId: String? = null,
+    val params: String? = null,
+    val isExplicit: Boolean = false,
+    val rank: String? = null,
+    val trend: String? = null,
+)
+
+@Serializable
+data class CatalogShelf(
+    val title: String = "",
+    val browseId: String? = null,
+    val params: String? = null,
+    val items: List<MediaCardItem> = emptyList(),
+    val tracks: List<TrackItem> = emptyList(),
+)
+
+@Serializable
+data class MoodItem(
+    val title: String = "",
+    val params: String = "",
+    val subtitle: String = "",
+    val colorHex: Long = 0xFF16E69DL,
+)
+
+@Serializable
+data class MoodCategoryGroup(
+    val title: String = "",
+    val items: List<MoodItem> = emptyList(),
+)
+
+@Serializable
+data class ExploreData(
+    val country: String = "IN",
+    val chartSongs: List<TrackItem> = emptyList(),
+    val chartVideos: List<MediaCardItem> = emptyList(),
+    val chartArtists: List<MediaCardItem> = emptyList(),
+    val trending: List<TrackItem> = emptyList(),
+    val moodGroups: List<MoodCategoryGroup> = emptyList(),
+)
+
+@Serializable
+data class SearchResponseData(
+    val query: String = "",
+    val filter: String? = null,
+    val topResult: MediaCardItem? = null,
+    val topTrack: TrackItem? = null,
+    val tracks: List<TrackItem> = emptyList(),
+    val videos: List<TrackItem> = emptyList(),
+    val albums: List<MediaCardItem> = emptyList(),
+    val artists: List<MediaCardItem> = emptyList(),
+    val playlists: List<MediaCardItem> = emptyList(),
+    val podcasts: List<MediaCardItem> = emptyList(),
+)
+
+@Serializable
+data class AlbumDetailData(
+    val browseId: String = "",
+    val title: String = "",
+    val subtitle: String = "",
+    val description: String? = null,
+    val year: String? = null,
+    val trackCount: Int = 0,
+    val duration: String? = null,
+    val thumbnailUrl: String? = null,
+    val audioPlaylistId: String? = null,
+    val artists: List<ArtistRef> = emptyList(),
+    val tracks: List<TrackItem> = emptyList(),
+) {
+    fun artistLine(): String =
+        if (artists.isEmpty()) subtitle.ifBlank { "Artist" }
+        else artists.joinToString(", ") { it.name }
+}
+
+@Serializable
+data class ArtistDetailData(
+    val channelId: String = "",
+    val name: String = "",
+    val description: String? = null,
+    val subscribers: String? = null,
+    val views: String? = null,
+    val subscribed: Boolean = false,
+    val thumbnailUrl: String? = null,
+    val shuffleId: String? = null,
+    val radioId: String? = null,
+    val topSongs: List<TrackItem> = emptyList(),
+    val songsBrowseId: String? = null,
+    val albums: List<MediaCardItem> = emptyList(),
+    val singles: List<MediaCardItem> = emptyList(),
+    val videos: List<MediaCardItem> = emptyList(),
+    val related: List<MediaCardItem> = emptyList(),
+)
+
+@Serializable
+data class PlaylistDetailData(
+    val id: String = "",
+    val title: String = "",
+    val description: String? = null,
+    val author: String? = null,
+    val year: String? = null,
+    val duration: String? = null,
+    val trackCount: Int = 0,
+    val privacy: String? = "On Device",
+    val owned: Boolean = false,
+    val thumbnailUrl: String? = null,
+    val tracks: List<TrackItem> = emptyList(),
+    val related: List<MediaCardItem> = emptyList(),
+)
+
+@Serializable
+data class PodcastEpisodeItem(
+    val videoId: String = "",
+    val title: String = "",
+    val description: String? = null,
+    val date: String? = null,
+    val duration: String? = null,
+    val durationSeconds: Long? = null,
+    val thumbnailUrl: String? = null,
+    val podcastId: String? = null,
+    val podcastTitle: String? = null,
+    val playedSeconds: Long = 0L,
+)
+
+@Serializable
+data class PodcastDetailData(
+    val id: String = "",
+    val title: String = "",
+    val author: String? = null,
+    val description: String? = null,
+    val thumbnailUrl: String? = null,
+    val episodes: List<PodcastEpisodeItem> = emptyList(),
+)
+
+@Serializable
+data class LyricLine(
+    val text: String = "",
+    val startTimeMs: Long? = null,
+    val endTimeMs: Long? = null,
+)
+
+@Serializable
+data class LyricsData(
+    val synced: Boolean = false,
+    val source: String? = null,
+    val lines: List<LyricLine> = emptyList(),
+    val rawLyrics: String? = null,
+) {
+    fun activeLineIndex(positionMs: Long): Int {
+        if (!synced || lines.isEmpty()) return -1
+        var idx = -1
+        for (i in lines.indices) {
+            val start = lines[i].startTimeMs ?: continue
+            if (start <= positionMs) idx = i else break
+        }
+        return idx
+    }
+
+    fun effectiveLineIndex(positionMs: Long, durationMs: Long): Int {
+        if (lines.isEmpty()) return -1
+        if (synced) return activeLineIndex(positionMs)
+        if (durationMs <= 0L) return 0
+        val progress = (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 0.99f)
+        return (progress * lines.size).toInt().coerceIn(0, lines.lastIndex)
+    }
+}
+
+@Serializable
+data class ResolvedStreamInfo(
+    val videoId: String,
+    val url: String,
+    val mimeType: String = "audio/mp4",
+    val bitrateKbps: Int = 128,
+    val durationMs: Long = 0L,
+    val contentLength: Long = 0L,
+    val userAgent: String = "",
+    val clientName: String = "",
+)
+
+fun formatDurationMs(ms: Long): String {
+    if (ms <= 0L) return "0:00"
+    val totalSecs = ms / 1000L
+    val hours = totalSecs / 3600L
+    val mins = (totalSecs % 3600L) / 60L
+    val secs = totalSecs % 60L
+    return if (hours > 0L) "%d:%02d:%02d".format(hours, mins, secs) else "%d:%02d".format(mins, secs)
+}

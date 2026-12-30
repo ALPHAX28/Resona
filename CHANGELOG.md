@@ -1,0 +1,49 @@
+# Changelog
+
+All notable changes to **Resona Desktop** and **Resona Android** are documented in this file.
+
+## Desktop — `desktop-v0.1.0`
+
+### Added
+- Native Windows frosted/acrylic UI built with Rust (`edition = "2024"`) and `gpui-kit 0.11.0`, custom borderless title bar, floating navigation/search hub (`Ctrl+K`), `Alt+Left`/`Alt+Right` navigation, and Windows SMTC integration.
+- Real-time 5-band biquad Equalizer (`60Hz`, `230Hz`, `910Hz`, `3.6kHz`, `14kHz`) + `85Hz` low-shelf Bass Boost DSP with 6 presets and soft limiter.
+- Sleep Timer modal (`5`–`90 min`) with live countdown and automatic playback pause.
+- `Dark`, `Light`, and `System` theme modes synced dynamically with Windows appearance.
+- Native `.json` Backup Export and Import for playlists, likes, history, theme, and EQ settings.
+- Unified **Details** modal displaying track metadata, clickable album link, clickable co-artist pills, and inline artist biography.
+- LRCLIB synced/plain lyrics fallback and **Try Again** retry controls on empty lyrics states.
+- Automatic `Recently Played` tracking (>= 5s listens) and smart infinite queue expansion on near-end, scroll-to-bottom, and pressing **Next** on the last track.
+- Expressive language script glyphs / monograms on Discover genre cards.
+- Custom dark-glass GPUI Windows installer & uninstaller (`Resona-Setup-v0.1.0.exe`) bundling an isolated portable Python runtime with upgrade/downgrade/same-version detection.
+
+### Changed & Fixed
+- Scrubbed play, view, listener, and subscriber counts across the Python sidecar, Rust models, track rows, and artist pages.
+- Made every credited co-artist individually clickable across track rows and Now Playing.
+- Hid queue buttons on the currently active playing track row and added queued state toggle indicators.
+- Cleared previous search queries on Search reopen while retaining recent searches.
+- Removed the `"Trending Releases"` video shelf from Discover.
+- Updated `build_installer.ps1` so rebuilding the Windows installer preserves Android APKs inside `dist/`.
+
+---
+
+## Android — `android-v1.0.0`
+
+### Added
+- Standalone mobile & tablet-adaptive Jetpack Compose app (`com.resona.music`) with floating dock navigation, animated Mini Player pill, and tablet rail.
+- Foreground `MediaSessionService` with Media3 ExoPlayer, `SimpleCache`, dynamic stream headers, persistent slow-network backoff recovery, and custom branded media notification controls.
+- Hardware Android 5-band `Equalizer` + `BassBoost` DSP modal and Sleep Timer drawer.
+- Pure Kotlin InnerTube client prioritizing official songs over videos, plus LRCLIB synced lyrics fallback preserving native scripts.
+- On-device `LocalLibraryRepository` with SAF `.json` backup export and import.
+- Unified **Details** modal sheet with clickable multi-artist pills, album shortcut, playlist action, and artist bio.
+- Expressive language script glyphs on Discover genre cards.
+
+### Changed & Fixed
+- Migrated legacy persisted `"Listener"` display names and legacy handles automatically to `"My Profile"` and `""`.
+- Locked Now Playing transport controls and scrubber vertically so they never jump while lyrics load or when lyrics are unavailable.
+- Replaced stuck lyrics lookup states with `"No lyrics available"` and a **Try Again** button.
+- Removed duplicate `Info` tab from Player top segmented controls (`[Player | Lyrics | Queue]`).
+- Scrubbed play/view counts everywhere and fixed multi-artist subtitle parsing (`•` and `·`) so 2nd/3rd co-artists open their own profiles.
+- Hid **Add to Queue** on the active track row and guarded queue operations against active `videoId`.
+- Added artist subtitles under Home `Jump back in` cards and cleared search input on reopen.
+- Auto-fetched ~15 recommendations (with artist-hits search fallback) when pressing **Next** on the last queue track.
+- Removed `"Trending Music Videos"` from Discover.

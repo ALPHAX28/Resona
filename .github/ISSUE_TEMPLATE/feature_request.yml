@@ -1,0 +1,27 @@
+name: Feature Request
+description: Suggest a new feature or enhancement for Resona
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Target Platform
+      options:
+        - Both Desktop & Android
+        - Windows Desktop
+        - Android
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: Feature Summary
+      description: Describe the feature and how it improves the listening experience.
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Additional Context
+      description: Mockups, examples, or behavior details (optional).

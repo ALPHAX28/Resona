@@ -1,0 +1,177 @@
+<div align="center">
+
+<img src="assets/logo.png" alt="Resona Logo" width="112" />
+
+# Resona
+
+**A fast, frosted-glass music player for Windows Desktop and Android.**  
+On-device library & playlists · Smart infinite queue · Synced lyrics · 5-band Equalizer · Sleep Timer · JSON backup & restore.
+
+<p>
+  <a href="https://github.com/ALPHAX28/Resona/releases"><img alt="Releases" src="https://img.shields.io/github/v/release/ALPHAX28/Resona?style=flat-square&color=16E69D" /></a>
+  <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20Android-0A0F1A?style=flat-square" />
+  <img alt="Desktop Stack" src="https://img.shields.io/badge/desktop-Rust%20%2B%20GPUI%20Kit-DEA584?style=flat-square" />
+  <img alt="Android Stack" src="https://img.shields.io/badge/android-Kotlin%20%2B%20Jetpack%20Compose-7F52FF?style=flat-square" />
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" /></a>
+</p>
+
+<p>
+  <a href="#downloads">Downloads</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#building-from-source">Build</a> ·
+  <a href="#branching--contributing">Contributing</a>
+</p>
+
+</div>
+
+---
+
+## Downloads
+
+Pre-built binaries are published on the [GitHub Releases](https://github.com/ALPHAX28/Resona/releases) page:
+
+| Platform | Artifact | Version | Requirements |
+| :--- | :--- | :--- | :--- |
+| **Windows Desktop** | `Resona-Setup-v0.1.0.exe` | `desktop-v0.1.0` | Windows 10/11 (x64). Includes isolated portable Python runtime — no separate Python install needed. |
+| **Android** | `Resona-v1.0.0-release.apk` | `android-v1.0.0` | Android 8.0+ (`minSdk 26`, `targetSdk 36`). Signed R8-minified release APK. |
+
+---
+
+## Features
+
+### Shared Experience Across Desktop & Android
+- **Zero-Barrier On-Device Library:** Automatic local persistence for playlists, likes, saved albums, followed artists, saved podcasts, and listening history — no login wall required.
+- **Portable JSON Backups:** Export and import your full library, playlists, listening history, theme, and EQ settings as a `.json` file.
+- **Smart Infinite Queue:** Learns from tracks listened to past 5 seconds and penalizes quick skips. Automatically fetches ~15 ranked recommendations when nearing the end of the queue, scrolling the queue down, or pressing **Next** on the last track.
+- **Multi-Source Synced Lyrics:** Timestamped line-by-line auto-scrolling lyrics with seek-on-tap and LRCLIB fallback preserving original scripts (Hindi, Bengali, Malayalam, Tamil, Arabic, Japanese, Korean, etc.). Unavailable tracks show a clean retry state without shifting player controls.
+- **5-Band Equalizer & Bass Boost:** Live presets (`Flat`, `Bass Boost`, `Vocal Boost`, `Acoustic`, `Electronic`, `Late Night`), per-band gain tuning, and adjustable Bass Boost.
+- **Sleep Timer:** Quick countdown presets (`5`–`90 min`) with live remaining readout and automatic playback pause on expiry.
+- **Clean, Distraction-Free Catalog:** Individually clickable co-artists on multi-artist tracks, fresh search input on reopen (while keeping recent searches), expressive language script glyphs on Discover genre cards, and zero clutter from play/view counts.
+- **Adaptive Appearance:** `Dark`, `Light`, and `System` theme modes paired with dynamic accent tinting extracted from current album artwork.
+
+### Windows Desktop (`src/` + `sidecar/` + `installer/`)
+- Native frosted/acrylic GPUI Kit (`0.11.0`) interface with borderless custom title bar, floating navigation/search hub (`Ctrl+K`), `Alt+Left` / `Alt+Right` history navigation, and `Esc` overlay dismissal.
+- Progressive HTTP Range audio streaming with disk caching via `rodio` + `symphonia` and real-time biquad EQ DSP (`60Hz`, `230Hz`, `910Hz`, `3.6kHz`, `14kHz` + `85Hz` low-shelf Bass Boost + soft limiter).
+- Windows System Media Transport Controls (SMTC) & hardware media key integration via `souvlaki`.
+- Slide-over Up Next / Lyrics / Related drawer and centered Equalizer, Sleep Timer, and Song & Artist Details modals.
+- Custom dark-glass GPUI Windows installer & uninstaller (`installer/`) supporting fresh install, same-version reinstall/remove, upgrade, downgrade detection, and optional cache removal.
+
+### Android (`android/`)
+- Standalone mobile & tablet-adaptive Jetpack Compose UI with `FloatingBottomDock`, animated `MiniPlayerPill`, and `TabletNavigationRail`.
+- Foreground `MediaSessionService` powered by Media3 ExoPlayer with `SimpleCache`, persistent slow-network backoff recovery via `ConnectivityManager`, and custom branded media notification controls.
+- Hardware Android `Equalizer` + `BassBoost` DSP integration.
+- Pure Kotlin catalog/search/stream client (`InnerTubeClient`) prioritizing official songs over videos and keeping individual artist navigation IDs intact.
+- Pixel-locked Now Playing transport layout (`[Player | Lyrics | Queue]`) so controls never jump while lyrics load or when lyrics are unavailable, plus a unified Song & Artist **Details** modal sheet.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Desktop["Windows Desktop (c:/.../PulseMusic)"]
+        GPUI["Rust + GPUI Kit UI\n(src/ui, src/app_state.rs)"]
+        Audio["rodio + symphonia\nBiquad EQ DSP\n(src/services/audio_engine.rs)"]
+        HTTP["20-Worker Priority\nImage Client\n(http_client_impl.rs)"]
+        Sidecar["Python JSON-RPC Sidecar\n(sidecar/ytm_bridge.py)"]
+        Setup["GPUI Installer & Uninstaller\n(installer/)"]
+        GPUI --> Audio
+        GPUI --> HTTP
+        GPUI --> Sidecar
+        Setup -. packages .-> GPUI
+        Setup -. packages .-> Sidecar
+    end
+
+    subgraph Android["Android (android/)"]
+        Compose["Jetpack Compose UI\n(ui/screens, ui/components)"]
+        VM["ResonaViewModel &\nResonaCore"]
+        Media3["Media3 ExoPlayer +\nHardware EQ/BassBoost"]
+        Client["Pure Kotlin InnerTube +\nLRCLIB Client"]
+        Store["LocalLibraryRepository\n(resona_config.json)"]
+        Compose --> VM
+        VM --> Media3
+        VM --> Client
+        VM --> Store
+    end
+```
+
+### Repository Structure
+
+```text
+Resona/
+├── assets/                   # Shared brand artwork (logo.png, resona.ico)
+├── src/                      # Windows Desktop app (Rust + GPUI Kit)
+│   ├── main.rs               # Window setup, keybindings & layered overlays
+│   ├── app_state.rs          # Central state, poll loop, lyrics fallback, backups
+│   ├── models/               # Catalog & settings models, stats stripping
+│   ├── services/             # Audio DSP, HTTP image client, sidecar IPC, SMTC
+│   └── ui/                   # Title bar, player bar, drawer, modals & pages
+├── sidecar/                  # Python JSON-RPC bridge (ytmusicapi + yt-dlp)
+├── installer/                # Custom GPUI Windows setup, uninstaller & packer
+├── android/                  # Standalone Kotlin + Jetpack Compose Android app
+│   └── app/src/main/kotlin/com/resona/music/
+│       ├── data/             # InnerTube client, local JSON store, NetworkMonitor
+│       ├── model/            # Catalog, settings & playback state models
+│       ├── player/           # PlaybackController & ResonaPlaybackService
+│       ├── ui/               # Theme, components, screens & modal sheets
+│       └── viewmodel/        # ResonaViewModel
+├── build.rs                  # Windows executable icon resource embedding
+├── build_installer.ps1       # Automated Desktop + portable Python installer builder
+├── CHANGELOG.md              # Release history for Desktop & Android
+├── CONTRIBUTING.md           # Branch workflow, build & PR guidelines
+└── LICENSE                   # MIT License
+```
+
+---
+
+## Building From Source
+
+### Prerequisites
+- **Desktop:** Rust stable toolchain (Edition 2024), Python 3.11+ (tested with `3.14` in `.venv`), Windows 10/11 SDK.
+- **Android:** JDK 17+, Android SDK (`compileSdk 36`, `minSdk 26`).
+
+### 1. Desktop App & Sidecar
+```powershell
+# Setup Python sidecar virtual environment
+python -m venv .venv
+.\.venv\Scripts\pip install -r sidecar\requirements.txt
+
+# Verify sidecar RPC handlers
+python sidecar\test_bridge.py
+
+# Run Rust unit tests & build release executable
+cargo test
+cargo build --release
+```
+
+### 2. Windows Setup Installer
+```powershell
+.\build_installer.ps1
+# Output: dist\Resona-Setup-v0.1.0.exe
+```
+
+### 3. Android App
+Create `android/keystore.properties` (excluded from Git) for release signing, or build a debug APK with `assembleDebug`:
+```powershell
+cd android
+.\gradlew.bat testDebugUnitTest assembleRelease --no-daemon --console=plain
+# Output: android\app\build\outputs\apk\release\Resona-v1.0.0-release.apk
+```
+
+---
+
+## Branching & Contributing
+
+- **`main`** — Stable, release-ready snapshots tagged per platform (`desktop-v*`, `android-v*`).
+- **`dev`** — Active day-to-day development branch. Open pull requests against `dev`.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for local verification checks and PR guidelines.
+
+---
+
+## Disclaimer & License
+
+Resona is an independent open-source media player client. It is not affiliated with, endorsed by, or sponsored by Google LLC or YouTube. Streaming availability depends on upstream public endpoints and your network.
+
+Distributed under the **MIT License**. See [LICENSE](LICENSE) for details.

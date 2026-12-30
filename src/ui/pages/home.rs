@@ -1,0 +1,784 @@
+use std::time::Duration;
+
+use gpui_kit::{
+    assets::IconName as AppIcon,
+    base::{Spring, spring},
+    component::{ActiveTheme as _, Icon, Sizable, h_flex, v_flex},
+    prelude::FluentBuilder as _,
+    *,
+};
+
+use super::canvas_page_shell;
+use crate::{
+    app_state::{LibraryTab, PulseMusicApp, Route},
+    models::{ArtistRef, MediaCardItem, TrackItem},
+    ui::{
+        components::{
+            cover_art, glass_card, glass_cta_pill, horizontal_shelf, horizontal_track_shelf,
+            media_backdrop_fallback, mood_pill_icon, mood_visual_meta, pill_badge,
+            primary_cta_pill, skeleton_shelf,
+        },
+        theme::GlassPalette,
+    },
+};
+
+pub fn hero_hd_url(url: &str) -> String {
+    if (url.contains("googleusercontent.com") || url.contains("yt3.ggpht.com"))
+        && let Some(eq_idx) = url.rfind('=')
+    {
+        return format!("{}=w900-h900-l95-rj", &url[..eq_idx]);
+    }
+    url.to_string()
+}
+
+#[derive(IntoElement)]
+struct AnimatedHeroDot {
+    ix: usize,
+    selected: bool,
+    palette: GlassPalette,
+}
+
+impl RenderOnce for AnimatedHeroDot {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let width_policy = Spring::new(Duration::from_millis(240))
+            .with_damping(0.84)
+            .with_epsilon(0.1);
+        let width = spring(
+            ElementId::from(("hero-dot-w", self.ix)),
+            if self.selected { 28.0f32 } else { 7.0f32 },
+            width_policy,
+            window,
+            cx,
+        );
+        let alpha = spring(
+            ElementId::from(("hero-dot-a", self.ix)),
+            if self.selected { 1.0f32 } else { 0.42f32 },
+            cx.theme().motion_tokens().spring_control,
+            window,
+            cx,
+        );
+        let fill = if self.selected {
+            self.palette.cta_bg.opacity(alpha.clamp(0.45, 1.0))
+        } else {
+            self.palette.text_muted.opacity(alpha.clamp(0.28, 0.95))
+        };
+
+        div()
+            .h(px(7.))
+            .w(px(width.max(7.0)))
+            .rounded_full()
+            .bg(fill)
+            .hover(|s| s.bg(self.palette.text_primary.opacity(0.85)))
+    }
+}
+
+pub fn render(
+    app: &mut PulseMusicApp,
+    viewport_width: f32,
+    content_width: f32,
+    cx: &mut Context<PulseMusicApp>,
+) -> impl IntoElement {
+    let palette = GlassPalette::from_app(app.active_accent, app.config.backdrop, cx);
+    let moods = ["Energize", "Focus", "Relax", "Workout", "Chill", "+ More"];
+    let hero_h = if viewport_width < 920.0 { 520.0 } else { 620.0 };
+    let card_w = ((content_width - 80.0) / 5.0).clamp(212.0, 246.0);
+
+    let mut hero_candidates: Vec<MediaCardItem> = Vec::new();
+    for shelf in &app.home_shelves {
+        for item in &shelf.items {
+            if item.thumbnail_url.is_some() && !hero_candidates.iter().any(|c| c.id == item.id) {
+                hero_candidates.push(item.clone());
+                if hero_candidates.len() >= 6 {
+                    break;
+                }
+            }
+        }
+        if hero_candidates.len() >= 6 {
+            break;
+        }
+    }
+    if hero_candidates.len() < 6
+        && let Some(exp) = &app.explore_data
+    {
+        for item in &exp.chart_videos {
+            if item.thumbnail_url.is_some() && !hero_candidates.iter().any(|c| c.id == item.id) {
+                hero_candidates.push(item.clone());
+                if hero_candidates.len() >= 6 {
+                    break;
+                }
+            }
+        }
+    }
+
+    let total_heroes = hero_candidates.len().max(1);
+    let active_ix = app.hero_index % total_heroes;
+    let featured = hero_candidates.get(active_ix).cloned();
+    let preview_cards: Vec<(usize, MediaCardItem)> = (1..=2)
+        .filter_map(|offset| {
+            let idx = (active_ix + offset) % total_heroes;
+            hero_candidates
+                .get(idx)
+                .filter(|_| hero_candidates.len() > offset)
+                .cloned()
+                .map(|c| (idx, c))
+        })
+        .collect();
+
+    let hero_title = featured
+        .as_ref()
+        .map(|f| f.title.to_uppercase())
+        .unwrap_or_else(|| "MIDNIGHT HORIZONS".to_string());
+    let hero_subtitle = featured
+        .as_ref()
+        .map(|f| {
+            if f.subtitle.is_empty() {
+                "Atmospheric mixes, featured albums, artists, and synced lossless soundscapes."
+                    .to_string()
+            } else {
+                f.subtitle.clone()
+            }
+        })
+        .unwrap_or_else(|| {
+            "Curated soundscapes, featured releases, live radio mixes, and synced lyrics in frosted obsidian."
+                .to_string()
+        });
+    let hero_badge = featured
+        .as_ref()
+        .map(|f| format!("{} · FEATURED SPOTLIGHT", f.kind.to_uppercase()))
+        .unwrap_or_else(|| "FEATURED MIX · HI-RES".to_string());
+    let hero_art = featured
+        .as_ref()
+        .and_then(|f| f.thumbnail_url.as_deref())
+        .map(hero_hd_url);
+    let hero_showcase_click = featured.clone();
+    let featured_play = featured.clone();
+    let featured_secondary = featured.clone();
+    let secondary_label = if featured.as_ref().and_then(|f| f.video_id.as_ref()).is_some() {
+        "Add to Queue"
+    } else {
+        "Explore Pick"
+    };
+    let secondary_icon = if featured.as_ref().and_then(|f| f.video_id.as_ref()).is_some() {
+        AppIcon::ListPlus
+    } else {
+        AppIcon::Compass
+    };
+
+    // Seamless atmospheric hero canvas blending cleanly into canvas_obsidian on all four edges
+    let hero_bg_opacity = if palette.is_dark { 0.46 } else { 0.30 };
+    let hero_art_bg = hero_art.clone();
+    let hero = div()
+        .relative()
+        .w_full()
+        .min_h(px(hero_h))
+        .overflow_hidden()
+        .bg(palette.canvas_obsidian)
+        .when_some(hero_art_bg, |this, art_url| {
+            this.child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .child({
+                        let hero_img_id = SharedString::from(format!("hero-bg:{art_url}"));
+                        img(art_url)
+                            .id(hero_img_id)
+                            .size_full()
+                            .object_fit(ObjectFit::Cover)
+                            .with_loading(move || media_backdrop_fallback(palette))
+                            .with_fallback(move || media_backdrop_fallback(palette))
+                    })
+                    .with_animation(
+                        ("hero-bg-fade", active_ix),
+                        Animation::new(Duration::from_millis(520)).with_easing(ease_out_quint()),
+                        move |el, d| el.opacity(hero_bg_opacity * (0.15 + 0.85 * d)),
+                    ),
+            )
+        })
+        // Left-to-right readability veil (smooth transition from copy side into ambient art)
+        .child(
+            div().absolute().inset_0().bg(linear_gradient(
+                90.,
+                linear_color_stop(palette.canvas_obsidian, 0.0),
+                linear_color_stop(
+                    palette
+                        .canvas_obsidian
+                        .opacity(if palette.is_dark { 0.12 } else { 0.28 }),
+                    0.74,
+                ),
+            )),
+        )
+        // Right-edge fade so the artwork dissolves smoothly before the window border
+        .child(
+            div().absolute().inset_0().bg(linear_gradient(
+                270.,
+                linear_color_stop(
+                    palette
+                        .canvas_obsidian
+                        .opacity(if palette.is_dark { 0.90 } else { 0.92 }),
+                    0.0,
+                ),
+                linear_color_stop(palette.canvas_obsidian.opacity(0.0), 0.42),
+            )),
+        )
+        // Top header integration vignette
+        .child(
+            div().absolute().top_0().left_0().right_0().h(px(200.)).bg(linear_gradient(
+                180.,
+                linear_color_stop(
+                    palette
+                        .canvas_obsidian
+                        .opacity(if palette.is_dark { 0.88 } else { 0.94 }),
+                    0.0,
+                ),
+                linear_color_stop(palette.canvas_obsidian.opacity(0.0), 1.0),
+            )),
+        )
+        // Extra-tall gradual bottom horizon dissolve reaching 100% canvas_obsidian before hero ends
+        .child(
+            div()
+                .absolute()
+                .bottom_0()
+                .left_0()
+                .right_0()
+                .h(px(hero_h * 0.72))
+                .bg(linear_gradient(
+                    180.,
+                    linear_color_stop(palette.canvas_obsidian.opacity(0.0), 0.0),
+                    linear_color_stop(palette.canvas_obsidian, 0.88),
+                )),
+        )
+        .child(
+            h_flex()
+                .relative()
+                .w_full()
+                .min_h(px(hero_h))
+                .pt(px(112.))
+                .pb_10()
+                .px_8()
+                .items_end()
+                .justify_between()
+                .gap_8()
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w(px(300.))
+                        .max_w(px(690.))
+                        .gap_4()
+                        .child(
+                            v_flex()
+                                .gap_4()
+                                .child(h_flex().items_center().child(pill_badge(hero_badge, palette)))
+                                .child(
+                                    div()
+                                        .text_size(px(if viewport_width < 920.0 { 40. } else { 54. }))
+                                        .line_height(px(if viewport_width < 920.0 { 44. } else { 58. }))
+                                        .font_weight(FontWeight::BLACK)
+                                        .text_color(palette.text_primary)
+                                        .child(hero_title),
+                                )
+                                .child(
+                                    div()
+                                        .max_w(px(560.))
+                                        .text_size(px(15.5))
+                                        .line_height(px(22.))
+                                        .text_color(palette.text_muted)
+                                        .child(hero_subtitle),
+                                )
+                                .with_animation(
+                                    ("hero-copy-in", active_ix),
+                                    Animation::new(Duration::from_millis(320))
+                                        .with_easing(ease_out_quint()),
+                                    |el, d| el.opacity(0.2 + 0.8 * d).mt(px((1.0 - d) * 10.0)),
+                                ),
+                        )
+                        .child(
+                            h_flex()
+                                .pt_1()
+                                .gap_3p5()
+                                .flex_wrap()
+                                .items_center()
+                                .child(
+                                    primary_cta_pill("hero-play-now", AppIcon::Play, "Play Now", palette)
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            if let Some(card) = &featured_play {
+                                                this.open_card(card, window, cx);
+                                            } else if let Some(first) = this
+                                                .home_shelves
+                                                .first()
+                                                .and_then(|s| s.tracks.first())
+                                                .cloned()
+                                            {
+                                                this.play_track(first, None, true, cx);
+                                            }
+                                        })),
+                                )
+                                .child(
+                                    glass_cta_pill(
+                                        "hero-more-info",
+                                        secondary_icon,
+                                        secondary_label,
+                                        false,
+                                        palette,
+                                    )
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        if let Some(card) = &featured_secondary {
+                                            if let Some(vid) = &card.video_id {
+                                                let tr = TrackItem {
+                                                    video_id: vid.clone(),
+                                                    title: card.title.clone(),
+                                                    artists: vec![ArtistRef {
+                                                        name: card.subtitle.clone(),
+                                                        id: None,
+                                                    }],
+                                                    thumbnail_url: card.thumbnail_url.clone(),
+                                                    is_explicit: card.is_explicit,
+                                                    ..Default::default()
+                                                };
+                                                this.enqueue_end(tr, window, cx);
+                                            } else {
+                                                this.open_card(card, window, cx);
+                                            }
+                                        } else {
+                                            this.navigate(Route::Explore, window, cx);
+                                        }
+                                    })),
+                                ),
+                        )
+                        .child(
+                            h_flex()
+                                .pt_1()
+                                .gap_2p5()
+                                .flex_wrap()
+                                .children(moods.into_iter().enumerate().map(|(ix, m)| {
+                                    let is_more = m == "+ More";
+                                    let (ic, tint) = if is_more {
+                                        (AppIcon::Compass, palette.accent)
+                                    } else {
+                                        let meta = mood_visual_meta(m, Some("moods"), ix);
+                                        (meta.icon, meta.tint)
+                                    };
+                                    mood_pill_icon(
+                                        ("home-mood-chip", ix),
+                                        m,
+                                        Some(tint),
+                                        Some(ic),
+                                        false,
+                                        palette,
+                                    )
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            if is_more {
+                                                this.navigate(Route::Explore, window, cx);
+                                            } else {
+                                                let q = m.to_string();
+                                                this.search_input.update(cx, |s, cx| {
+                                                    s.set_value(q.clone(), window, cx)
+                                                });
+                                                this.open_unified_search(window, cx);
+                                                this.fetch_live_search(q, cx);
+                                            }
+                                        }))
+                                })),
+                        )
+                        .when(total_heroes > 1, |this| {
+                            this.child(
+                                h_flex()
+                                    .pt_1()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .children((0..total_heroes).map(|dot_ix| {
+                                        let selected = dot_ix == active_ix;
+                                        div()
+                                            .id(("hero-dot", dot_ix))
+                                            .py_1()
+                                            .px_0p5()
+                                            .cursor_pointer()
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.hero_index = dot_ix;
+                                                this.last_hero_advance = std::time::Instant::now();
+                                                cx.notify();
+                                            }))
+                                            .child(AnimatedHeroDot {
+                                                ix: dot_ix,
+                                                selected,
+                                                palette,
+                                            })
+                                    })),
+                            )
+                        }),
+                )
+                // Right-edge crisp HD un-zoomed spotlight artwork + 2 frosted switcher pills
+                .when(viewport_width >= 960.0, |this| {
+                    let hd_cover_px = if viewport_width >= 1180.0 { 224.0 } else { 196.0 };
+                    this.child(
+                        h_flex()
+                            .flex_shrink_0()
+                            .items_end()
+                            .gap_4()
+                            .when_some(hero_art.as_deref(), |row, cover_url| {
+                                let open_item = hero_showcase_click.clone();
+                                row.child(
+                                    div()
+                                        .id("hero-spotlight-cover")
+                                        .p_1p5()
+                                        .rounded(px(26.))
+                                        .bg(palette.dock_bg)
+                                        .border_1()
+                                        .border_color(palette.specular_border)
+                                        .shadow_2xl()
+                                        .occlude()
+                                        .cursor_pointer()
+                                        .hover(|s| s.border_color(palette.active_ring))
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            cx.stop_propagation();
+                                            if let Some(card) = &open_item {
+                                                this.open_card(card, window, cx);
+                                            }
+                                        }))
+                                        .child(cover_art(
+                                            Some(cover_url),
+                                            hd_cover_px,
+                                            20.0,
+                                            palette,
+                                        ))
+                                        .with_animation(
+                                            ("hero-cover-in", active_ix),
+                                            Animation::new(Duration::from_millis(320))
+                                                .with_easing(ease_out_quint()),
+                                            |el, d| el.opacity(0.35 + 0.65 * d),
+                                        ),
+                                )
+                            })
+                            .when(viewport_width >= 1120.0 && !preview_cards.is_empty(), |row| {
+                                row.child(
+                                    v_flex()
+                                        .flex_shrink_0()
+                                        .gap_2p5()
+                                        .children(preview_cards.into_iter().enumerate().map(|(stack_slot, (target_ix, card))| {
+                                            h_flex()
+                                                .id(("hero-stack", target_ix))
+                                                .w(px(232.))
+                                                .h(px(74.))
+                                                .p_2()
+                                                .gap_3()
+                                                .items_center()
+                                                .rounded(px(18.))
+                                                .bg(palette.dock_bg)
+                                                .border_1()
+                                                .border_color(palette.specular_border)
+                                                .shadow_xl()
+                                                .occlude()
+                                                .cursor_pointer()
+                                                .hover(|s| s.border_color(palette.active_ring).bg(palette.card_hover_bg))
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    cx.stop_propagation();
+                                                    this.hero_index = target_ix;
+                                                    this.last_hero_advance = std::time::Instant::now();
+                                                    cx.notify();
+                                                }))
+                                                .child(cover_art(
+                                                    card.thumbnail_url.as_deref(),
+                                                    54.0,
+                                                    12.0,
+                                                    palette,
+                                                ))
+                                                .child(
+                                                    v_flex()
+                                                        .flex_1()
+                                                        .min_w_0()
+                                                        .gap_0p5()
+                                                        .child(
+                                                            div()
+                                                                .truncate()
+                                                                .text_size(px(13.))
+                                                                .font_weight(FontWeight::SEMIBOLD)
+                                                                .text_color(palette.text_primary)
+                                                                .child(card.title),
+                                                        )
+                                                        .child(
+                                                            div()
+                                                                .truncate()
+                                                                .text_size(px(11.5))
+                                                                .text_color(palette.text_muted)
+                                                                .child(if card.subtitle.is_empty() {
+                                                                    card.kind.to_uppercase()
+                                                                } else {
+                                                                    card.subtitle
+                                                                }),
+                                                        ),
+                                                )
+                                                .with_animation(
+                                                    ("hero-stack-in", active_ix * 10 + stack_slot),
+                                                    Animation::new(Duration::from_millis(260 + stack_slot as u64 * 60))
+                                                        .with_easing(ease_out_quint()),
+                                                    |el, d| el.opacity(0.35 + 0.65 * d),
+                                                )
+                                        })),
+                                )
+                            }),
+                    )
+                }),
+        );
+
+    let mut body = v_flex().w_full().min_w_0().px_8().gap_9();
+
+    if app.home_loading && app.home_shelves.is_empty() {
+        body = body
+            .child(
+                div()
+                    .text_size(px(24.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(palette.text_primary)
+                    .child("Curating Your Spotlight..."),
+            )
+            .child(skeleton_shelf(5, palette))
+            .child(skeleton_shelf(5, palette));
+        return canvas_page_shell(
+            palette,
+            v_flex()
+                .w_full()
+                .child(hero)
+                .child(body.mt(px(-24.))),
+        );
+    }
+
+    if let Some(err) = &app.home_error {
+        body = body.child(
+            glass_card(palette)
+                .p_5()
+                .gap_3()
+                .child(
+                    div()
+                        .text_size(px(15.))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(palette.text_primary)
+                        .child("Could not refresh home feed"),
+                )
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .text_color(palette.text_muted)
+                        .child(err.clone()),
+                )
+                .child(
+                    h_flex().child(
+                        primary_cta_pill("home-retry", AppIcon::RefreshCw, "Retry Feed", palette)
+                            .on_click(cx.listener(|this, _, _, cx| this.load_home(cx))),
+                    ),
+                ),
+        );
+    }
+
+    if !app.config.recently_played.is_empty() {
+        let recent_header = h_flex()
+            .w_full()
+            .items_center()
+            .justify_between()
+            .flex_wrap()
+            .gap_4()
+            .child(
+                div()
+                    .text_size(px(26.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(palette.text_primary)
+                    .child("Recently Played"),
+            )
+            .child(
+                h_flex()
+                    .id("home-recent-view-all")
+                    .items_center()
+                    .gap_1p5()
+                    .cursor_pointer()
+                    .text_size(px(13.5))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(palette.text_muted)
+                    .hover(|s| s.text_color(palette.text_primary))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.library_tab = LibraryTab::Recent;
+                        this.navigate(Route::Library, window, cx);
+                    }))
+                    .child("View all")
+                    .child(Icon::new(AppIcon::ChevronRight).small()),
+            );
+
+        body = body.child(
+            v_flex()
+                .w_full()
+                .gap_4()
+                .child(recent_header)
+                .child(horizontal_track_shelf(
+                    "home-recent-played",
+                    &app.config.recently_played,
+                    card_w,
+                    palette,
+                    cx,
+                )),
+        );
+    }
+
+    let top_header = h_flex()
+        .w_full()
+        .items_center()
+        .justify_between()
+        .flex_wrap()
+        .gap_4()
+        .child(
+            div()
+                .text_size(px(26.))
+                .font_weight(FontWeight::BOLD)
+                .text_color(palette.text_primary)
+                .child("Top Picks"),
+        )
+        .child(
+            h_flex()
+                .id("home-view-more")
+                .items_center()
+                .gap_1p5()
+                .cursor_pointer()
+                .text_size(px(13.5))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(palette.text_muted)
+                .hover(|s| s.text_color(palette.text_primary))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.navigate(Route::Explore, window, cx);
+                }))
+                .child("View more")
+                .child(Icon::new(AppIcon::ChevronRight).small()),
+        );
+
+    let mut top_songs: Vec<TrackItem> = app
+        .home_shelves
+        .iter()
+        .flat_map(|s| s.tracks.iter().cloned())
+        .take(12)
+        .collect();
+    if top_songs.is_empty()
+        && let Some(exp) = &app.explore_data
+    {
+        top_songs = exp.chart_songs.iter().take(12).cloned().collect();
+    }
+
+    let top_albums: Vec<MediaCardItem> = app
+        .home_shelves
+        .iter()
+        .flat_map(|s| s.items.iter().cloned())
+        .filter(|c| c.kind != "artist")
+        .take(14)
+        .collect();
+
+    let top_body: AnyElement = if !top_songs.is_empty() {
+        horizontal_track_shelf("top-pick-song", &top_songs, card_w, palette, cx).into_any_element()
+    } else {
+        horizontal_shelf("top-pick-alb", &top_albums, card_w, palette, cx).into_any_element()
+    };
+
+    body = body.child(
+        v_flex()
+            .w_full()
+            .gap_4()
+            .child(top_header)
+            .child(top_body),
+    );
+
+    let shelves = app.home_shelves.clone();
+    for (s_ix, shelf) in shelves.into_iter().enumerate() {
+        if s_ix == 0 && !top_songs.is_empty() && !shelf.tracks.is_empty() {
+            continue;
+        }
+        let mut section = v_flex().w_full().gap_4().child(
+            h_flex()
+                .items_center()
+                .justify_between()
+                .child(
+                    div()
+                        .text_size(px(24.))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(palette.text_primary)
+                        .child(shelf.title.clone()),
+                )
+                .when(!shelf.tracks.is_empty(), |this| {
+                    let tracks = shelf.tracks.clone();
+                    this.child(
+                        h_flex()
+                            .id(("shelf-play-all", s_ix))
+                            .items_center()
+                            .gap_1p5()
+                            .px_3p5()
+                            .py_1p5()
+                            .rounded_full()
+                            .bg(palette.pill_bg)
+                            .border_1()
+                            .border_color(palette.subtle_border)
+                            .cursor_pointer()
+                            .hover(|s| s.bg(palette.card_hover_bg).border_color(palette.specular_border))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(first) = tracks.first().cloned() {
+                                    this.play_track(first, Some(tracks.clone()), false, cx);
+                                }
+                            }))
+                            .child(Icon::new(AppIcon::Play).xsmall().text_color(palette.text_primary))
+                            .child(
+                                div()
+                                    .text_size(px(12.5))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(palette.text_primary)
+                                    .child("Play All"),
+                            ),
+                    )
+                }),
+        );
+
+        let shelf_body: AnyElement = if !shelf.tracks.is_empty() && shelf.items.is_empty() {
+            horizontal_track_shelf(
+                match s_ix {
+                    0 => "home-ts0",
+                    1 => "home-ts1",
+                    2 => "home-ts2",
+                    3 => "home-ts3",
+                    4 => "home-ts4",
+                    5 => "home-ts5",
+                    6 => "home-ts6",
+                    7 => "home-ts7",
+                    _ => "home-tsx",
+                },
+                &shelf.tracks,
+                card_w,
+                palette,
+                cx,
+            )
+            .into_any_element()
+        } else {
+            horizontal_shelf(
+                match s_ix {
+                    0 => "home-c0",
+                    1 => "home-c1",
+                    2 => "home-c2",
+                    3 => "home-c3",
+                    4 => "home-c4",
+                    5 => "home-c5",
+                    6 => "home-c6",
+                    7 => "home-c7",
+                    8 => "home-c8",
+                    9 => "home-c9",
+                    10 => "home-c10",
+                    _ => "home-cx",
+                },
+                &shelf.items,
+                card_w,
+                palette,
+                cx,
+            )
+            .into_any_element()
+        };
+
+        section = section.child(shelf_body);
+        body = body.child(section);
+    }
+
+    canvas_page_shell(
+        palette,
+        v_flex()
+            .w_full()
+            .child(hero)
+            .child(body.mt(px(-24.))),
+    )
+}

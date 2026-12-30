@@ -1,0 +1,95 @@
+package com.resona.music
+
+import com.resona.music.data.migrateLegacyProfile
+import com.resona.music.model.AppConfig
+import com.resona.music.model.ArtistRef
+import com.resona.music.model.BackdropStyle
+import com.resona.music.model.LocalPlaylist
+import com.resona.music.model.LocalProfile
+import com.resona.music.model.LyricLine
+import com.resona.music.model.LyricsData
+import com.resona.music.model.RepeatMode
+import com.resona.music.model.TrackItem
+import com.resona.music.model.formatDurationMs
+import com.resona.music.ui.theme.ResonaWaveMint
+import com.resona.music.ui.theme.buildGlassPalette
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ResonaModelsAndThemeTest {
+    @Test
+    fun trackArtistLineAndMusicPriority() {
+        val unknown = TrackItem(videoId = "v1", title = "Test")
+        assertEquals("Unknown Artist", unknown.artistLine())
+        assertTrue(unknown.isOfficialMusic)
+
+        val multi = TrackItem(
+            videoId = "v2",
+            title = "BbY WOW",
+            artists = listOf(ArtistRef("KAROL G"), ArtistRef("Judeline")),
+            resultType = "video",
+        )
+        assertEquals("KAROL G, Judeline", multi.artistLine())
+        assertFalse(multi.isOfficialMusic)
+    }
+
+    @Test
+    fun syncedLyricsActiveIndexTracksTimestampSmoothly() {
+        val lyrics = LyricsData(
+            synced = true,
+            lines = listOf(
+                LyricLine("Line 1", startTimeMs = 5_000L, endTimeMs = 10_000L),
+                LyricLine("Line 2", startTimeMs = 14_000L, endTimeMs = 19_000L),
+                LyricLine("Line 3", startTimeMs = 22_000L, endTimeMs = 28_000L),
+            ),
+        )
+        assertEquals(-1, lyrics.activeLineIndex(2_000L))
+        assertEquals(0, lyrics.activeLineIndex(5_000L))
+        // Keeps previous line anchored during inter-line gap (12s) rather than jumping to 0
+        assertEquals(0, lyrics.activeLineIndex(12_000L))
+        assertEquals(1, lyrics.activeLineIndex(16_500L))
+        assertEquals(2, lyrics.activeLineIndex(30_000L))
+    }
+
+    @Test
+    fun localPlaylistConvertsToCardAndDetailCleanly() {
+        val track = TrackItem(videoId = "abc", title = "Track One", thumbnailUrl = "https://example.com/1.jpg")
+        val pl = LocalPlaylist(id = "pl1", title = "Late Night", description = "Chill", tracks = listOf(track))
+        assertEquals("1 song · Chill", pl.toCard().subtitle)
+        assertEquals(1, pl.toDetail().trackCount)
+        assertTrue(pl.toDetail().owned)
+    }
+
+    @Test
+    fun repeatModeAndDurationFormatting() {
+        assertEquals(RepeatMode.ALL, RepeatMode.OFF.cycle())
+        assertEquals(RepeatMode.ONE, RepeatMode.ALL.cycle())
+        assertEquals(RepeatMode.OFF, RepeatMode.ONE.cycle())
+        assertEquals("3:46", formatDurationMs(226_000L))
+        assertEquals("1:02:05", formatDurationMs(3_725_000L))
+    }
+
+    @Test
+    fun glassPaletteDiffersCleanlyBetweenDarkAndLight() {
+        val dark = buildGlassPalette(isDark = true, accent = ResonaWaveMint, backdrop = BackdropStyle.FROSTED_GLASS)
+        val light = buildGlassPalette(isDark = false, accent = ResonaWaveMint, backdrop = BackdropStyle.FROSTED_GLASS)
+        assertTrue(dark.isDark)
+        assertFalse(light.isDark)
+        assertTrue(dark.textPrimary != light.textPrimary)
+    }
+
+    @Test
+    fun legacyListenerProfileAndHandleMigrateCleanly() {
+        val legacy = AppConfig(profile = LocalProfile(displayName = "Listener", handle = "@resona.local"))
+        val migrated = migrateLegacyProfile(legacy)
+        assertEquals("My Profile", migrated.profile.displayName)
+        assertEquals("", migrated.profile.handle)
+
+        val custom = AppConfig(profile = LocalProfile(displayName = "Arnab", handle = "@old"))
+        val migratedCustom = migrateLegacyProfile(custom)
+        assertEquals("Arnab", migratedCustom.profile.displayName)
+        assertEquals("", migratedCustom.profile.handle)
+    }
+}
