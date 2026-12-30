@@ -212,6 +212,45 @@ def _parse_duration_seconds(raw_val: Any, text_val: Any) -> int | None:
     return secs if secs > 0 else None
 
 
+_NOISE_SUFFIX_RE = re.compile(
+    r"(?i)\s*[\(\[]\s*(?:official\s*(?:music\s*)?(?:video|audio|lyric\s*video|lyrics|visualizer|hd|4k)|lyric(?:s|\s*video)?|audio|full\s*(?:song|video|audio)|explicit|hd|4k|hq|mv|music\s*video|video\s*song|with\s*lyrics)\s*[\)\]]"
+)
+_CLEAN_EDIT_RE = re.compile(r"(?i)[\(\[]\s*(?:clean|radio\s*edit|edited)\s*[\)\]]|\bclean\s+version\b")
+
+
+def _is_clean_edit_title(title: str) -> bool:
+    return bool(_CLEAN_EDIT_RE.search(title or ""))
+
+
+def _canonical_track_key(title: str, artists: list[dict[str, Any]]) -> str:
+    norm_title = (title or "").lower()
+    while True:
+        stripped = _NOISE_SUFFIX_RE.sub(" ", norm_title)
+        if stripped == norm_title:
+            break
+        norm_title = stripped
+    norm_title = re.sub(r"\b(?:feat\.?|ft\.?)\s+[^(\[]+", " ", norm_title)
+    norm_title = re.sub(r"[^\w\s]+", " ", norm_title, flags=re.UNICODE)
+    norm_title = re.sub(r"\s+", " ", norm_title).strip()
+    first_artist = ""
+    if artists and isinstance(artists[0], dict):
+        first_artist = str(artists[0].get("name") or "").lower()
+    first_artist = re.sub(r"[^\w\s]+", " ", first_artist, flags=re.UNICODE)
+    first_artist = " ".join(first_artist.split()[:2])
+    return f"{norm_title}|{first_artist}"
+
+
+def _has_explicit_flag(raw: dict[str, Any]) -> bool:
+    if bool(raw.get("isExplicit", False)):
+        return True
+    badges = raw.get("badges")
+    if isinstance(badges, list):
+        for b in badges:
+            if isinstance(b, dict) and "explicit" in json.dumps(b).lower():
+                return True
+    return False
+
+
 def norm_track(raw: dict[str, Any], default_album: dict[str, Any] | None = None) -> dict[str, Any] | None:
     video_id = raw.get("videoId")
     if not video_id:
@@ -227,7 +266,7 @@ def norm_track(raw: dict[str, Any], default_album: dict[str, Any] | None = None)
         "duration": dur_text,
         "duration_seconds": dur_secs,
         "thumbnail_url": best_thumb(raw.get("thumbnails") or raw.get("thumbnail"), 360),
-        "is_explicit": bool(raw.get("isExplicit", False)),
+        "is_explicit": _has_explicit_flag(raw),
         "like_status": raw.get("likeStatus"),
         "set_video_id": raw.get("setVideoId"),
         "playlist_id": raw.get("playlistId"),
@@ -520,7 +559,7 @@ def handle_auth_logout(_params: dict[str, Any]) -> dict[str, Any]:
 
 def handle_get_home(params: dict[str, Any]) -> list[dict[str, Any]]:
     yt, _ = get_yt()
-    limit = int(params.get("limit", 6))
+    limit = int(params.get("limit", 12))
     raw_shelves = yt.get_home(limit=limit) or []
     shelves = []
     for shelf in raw_shelves:
@@ -710,21 +749,56 @@ def handle_search(params: dict[str, Any]) -> dict[str, Any]:
                 seen_song_vids.add(nt["video_id"])
                 song_tracks.append(nt)
 
+    # Propagate explicit flag across duplicate uploads of the same song and deduplicate strictly
+    explicit_keys: set[str] = set()
+    for t in song_tracks + other_tracks:
+        if t.get("is_explicit") and not _is_clean_edit_title(t.get("title", "")):
+            explicit_keys.add(_canonical_track_key(t.get("title", ""), t.get("artists") or []))
+    if top_result and top_result.get("is_explicit") and not _is_clean_edit_title(top_result.get("title", "")):
+        sub_parts = re.split(r"[·•]", str(top_result.get("subtitle") or ""))
+        art_guess = sub_parts[1].strip() if len(sub_parts) > 1 else ""
+        if art_guess:
+            explicit_keys.add(_canonical_track_key(top_result.get("title", ""), [{"name": art_guess}]))
+
+    def _apply_explicit(t: dict[str, Any]) -> dict[str, Any]:
+        if t.get("is_explicit") or _is_clean_edit_title(t.get("title", "")):
+            return t
+        if _canonical_track_key(t.get("title", ""), t.get("artists") or []) in explicit_keys:
+            return {**t, "is_explicit": True}
+        return t
+
+    deduped_songs: list[dict[str, Any]] = []
+    song_key_idx: dict[str, int] = {}
+    for raw_t in song_tracks:
+        t = _apply_explicit(raw_t)
+        key = _canonical_track_key(t.get("title", ""), t.get("artists") or [])
+        if key not in song_key_idx:
+            song_key_idx[key] = len(deduped_songs)
+            deduped_songs.append(t)
+        else:
+            cur = deduped_songs[song_key_idx[key]]
+            cur_score = (4 if cur.get("is_explicit") else 0) + (2 if cur.get("album") else 0) + (1 if cur.get("duration_seconds") else 0)
+            cand_score = (4 if t.get("is_explicit") else 0) + (2 if t.get("album") else 0) + (1 if t.get("duration_seconds") else 0)
+            if cand_score > cur_score:
+                deduped_songs[song_key_idx[key]] = t
+            elif t.get("is_explicit") and not cur.get("is_explicit"):
+                deduped_songs[song_key_idx[key]] = {**cur, "is_explicit": True}
+
     # Always prioritize official YTM songs ahead of fallback YouTube videos/episodes
-    tracks = list(song_tracks)
-    seen_vids = set(seen_song_vids)
-    for ot in other_tracks:
-        if ot["video_id"] not in seen_vids:
+    tracks = list(deduped_songs)
+    seen_vids = {t["video_id"] for t in tracks}
+    seen_other_keys: set[str] = set()
+    for raw_ot in other_tracks:
+        ot = _apply_explicit(raw_ot)
+        key = _canonical_track_key(ot.get("title", ""), ot.get("artists") or [])
+        if ot["video_id"] not in seen_vids and key not in song_key_idx and key not in seen_other_keys:
             seen_vids.add(ot["video_id"])
+            seen_other_keys.add(key)
             tracks.append(ot)
 
     if flt is None:
-        best_song = (
-            ordered_song_results[0]
-            if ordered_song_results
-            else (song_tracks[0] if song_tracks else None)
-        )
-        if best_song and (top_result is None or str(top_result.get("kind") or "").lower() == "video"):
+        best_song = deduped_songs[0] if deduped_songs else None
+        if best_song and (top_result is None or str(top_result.get("kind") or "").lower() in ("video", "song")):
             artist_line = ", ".join(
                 a["name"] for a in (best_song.get("artists") or []) if a.get("name")
             )

@@ -25,9 +25,11 @@ use crate::{
         audio_engine::{AudioEngine, AudioSnapshot},
         downloads::DesktopDownloads,
         http_client_impl::ReqwestHttpClient,
+        notifications::show_system_notification,
         sidecar::SidecarClient,
         smtc::{SmtcController, default_ambient_tint},
         stream_resolver::StreamResolver,
+        updater::{self, DesktopReleaseInfo, DesktopUpdateState},
     },
     ui::{
         components::{SearchNavTarget, collect_unified_nav_targets},
@@ -341,6 +343,8 @@ pub struct PulseMusicApp {
     pub details_artist_info: Option<ArtistDetailData>,
     pub details_artist_loading: bool,
     pub downloads: DesktopDownloads,
+    pub update_state: DesktopUpdateState,
+    pub update_prompt_open: bool,
     pub manually_queued_ids: HashSet<String>,
     last_scroll_recommend_at: std::time::Instant,
     pub smtc_rx: smol::channel::Receiver<MediaControlEvent>,
@@ -869,6 +873,8 @@ impl PulseMusicApp {
             details_artist_info: None,
             details_artist_loading: false,
             downloads,
+            update_state: DesktopUpdateState::Idle,
+            update_prompt_open: false,
             manually_queued_ids: HashSet::new(),
             last_scroll_recommend_at: std::time::Instant::now(),
             smtc_rx,
@@ -878,6 +884,9 @@ impl PulseMusicApp {
 
         app.load_home(cx);
         app.load_explore(cx);
+        if updater::is_release_build() {
+            app.check_updates_on_startup(cx);
+        }
         app
     }
 
@@ -1413,7 +1422,7 @@ impl PulseMusicApp {
         let sidecar = self.sidecar.clone();
         cx.spawn(async move |this, cx| {
             let res = sidecar
-                .call::<Vec<CatalogShelf>>("get_home", json!({ "limit": 6 }))
+                .call::<Vec<CatalogShelf>>("get_home", json!({ "limit": 12 }))
                 .await;
             let _ = this.update(cx, |app, cx| {
                 app.home_loading = false;
@@ -2730,7 +2739,7 @@ impl PulseMusicApp {
                 let dl = downloads.clone();
                 let tr = track.clone();
                 smol::unblock(move || {
-                    dl.download_track(&tr, &stream.url, &stream.http_headers, stream.filesize)
+                    dl.download_track(&tr, &stream.url, &stream.http_headers, stream.filesize, None)
                 })
                 .await?;
                 Ok(())
@@ -2738,23 +2747,310 @@ impl PulseMusicApp {
             .await;
             let _ = this.update_in(cx, |app, window, cx| {
                 match res {
-                    Ok(()) => app.toast(
-                        NotificationType::Success,
-                        format!("Downloaded \"{title}\""),
-                        window,
-                        cx,
-                    ),
-                    Err(_) => app.toast(
-                        NotificationType::Error,
-                        "Download failed",
-                        window,
-                        cx,
-                    ),
+                    Ok(()) => {
+                        show_system_notification("Downloaded", &title);
+                        app.toast(
+                            NotificationType::Success,
+                            format!("Downloaded \"{title}\""),
+                            window,
+                            cx,
+                        );
+                    }
+                    Err(_) => {
+                        show_system_notification("Download failed", &title);
+                        app.toast(NotificationType::Error, "Download failed", window, cx);
+                    }
                 }
                 cx.notify();
             });
         })
         .detach();
+        cx.notify();
+    }
+
+    pub fn download_album(
+        &mut self,
+        album_title: String,
+        tracks: Vec<TrackItem>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if tracks.is_empty() {
+            return;
+        }
+        let total = tracks.len();
+        self.toast(
+            NotificationType::Info,
+            format!("Downloading \"{album_title}\" ({total} songs)..."),
+            window,
+            cx,
+        );
+        show_system_notification(
+            &format!("Downloading {album_title}"),
+            &format!("0/{total} songs"),
+        );
+        let downloads = self.downloads.clone();
+        let resolver = self.resolver.clone();
+        let audio = self.audio.clone();
+        let quality = self.config.audio_quality;
+        cx.spawn_in(window, async move |this, cx| {
+            let mut ok_count = 0usize;
+            let mut fail_count = 0usize;
+            for (idx, tr) in tracks.into_iter().enumerate() {
+                if downloads.is_downloaded(&tr.video_id) {
+                    ok_count += 1;
+                    continue;
+                }
+                let res: anyhow::Result<()> = async {
+                    if let Some(cached) = audio.find_cached_file(&tr.video_id) {
+                        let dl = downloads.clone();
+                        let t = tr.clone();
+                        smol::unblock(move || dl.copy_from_local_file(&t, &cached)).await?;
+                        return Ok(());
+                    }
+                    let stream = resolver.resolve(&tr.video_id, quality).await?;
+                    if let Some(local) = stream.local_path.as_deref() {
+                        let p = std::path::PathBuf::from(local);
+                        if p.exists() {
+                            let dl = downloads.clone();
+                            let t = tr.clone();
+                            smol::unblock(move || dl.copy_from_local_file(&t, &p)).await?;
+                            return Ok(());
+                        }
+                    }
+                    let dl = downloads.clone();
+                    let t = tr.clone();
+                    smol::unblock(move || {
+                        dl.download_track(&t, &stream.url, &stream.http_headers, stream.filesize, None)
+                    })
+                    .await?;
+                    Ok(())
+                }
+                .await;
+                if res.is_ok() {
+                    ok_count += 1;
+                } else {
+                    fail_count += 1;
+                }
+                if idx + 1 == total || (idx + 1) % 2 == 0 {
+                    show_system_notification(
+                        &format!("Downloading {album_title}"),
+                        &format!("{}/{total} songs", idx + 1),
+                    );
+                }
+            }
+            let _ = this.update_in(cx, |app, window, cx| {
+                if fail_count == 0 {
+                    let msg = format!("Downloaded \"{album_title}\" ({ok_count} songs)");
+                    show_system_notification("Album downloaded", &msg);
+                    app.toast(NotificationType::Success, msg, window, cx);
+                } else {
+                    let msg = format!("\"{album_title}\": {ok_count} saved, {fail_count} failed");
+                    show_system_notification("Album download partial", &msg);
+                    app.toast(NotificationType::Warning, msg, window, cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn set_auto_update(&mut self, enabled: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.config.auto_update = enabled;
+        self.config.save();
+        if enabled && updater::is_release_build() {
+            if let DesktopUpdateState::Available(info) = self.update_state.clone() {
+                self.download_update(info, window, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    fn check_updates_on_startup(&mut self, cx: &mut Context<Self>) {
+        if !updater::is_release_build() {
+            return;
+        }
+        self.update_state = DesktopUpdateState::Checking;
+        cx.spawn(async move |this, cx| {
+            let found = smol::unblock(updater::fetch_latest_release).await;
+            let _ = this.update(cx, |app, cx| {
+                let Some(info) = found else {
+                    app.update_state = DesktopUpdateState::Idle;
+                    cx.notify();
+                    return;
+                };
+                let existing = updater::updates_dir().join(&info.asset_name);
+                if existing.is_file() {
+                    app.update_state = DesktopUpdateState::ReadyToInstall {
+                        info: info.clone(),
+                        installer_path: existing,
+                    };
+                    app.update_prompt_open = true;
+                    show_system_notification(
+                        &format!("Resona v{} ready", info.version),
+                        "Open Resona to install and restart.",
+                    );
+                    cx.notify();
+                    return;
+                }
+                if app.config.auto_update {
+                    app.update_state = DesktopUpdateState::Downloading {
+                        info: info.clone(),
+                        percent: 0,
+                        downloaded_bytes: 0,
+                        total_bytes: 0,
+                    };
+                    let info_bg = info.clone();
+                    cx.spawn(async move |this2, cx2| {
+                        let res = smol::unblock(move || {
+                            updater::download_update(&info_bg, &|pct, done, tot| {
+                                if pct == 25 || pct == 50 || pct == 75 || pct == 100 {
+                                    let _ = (done, tot);
+                                }
+                            })
+                        })
+                        .await;
+                        let _ = this2.update(cx2, |app2, cx2| {
+                            match res {
+                                Ok(path) => {
+                                    app2.update_state = DesktopUpdateState::ReadyToInstall {
+                                        info: info.clone(),
+                                        installer_path: path.clone(),
+                                    };
+                                    if app2.audio_snapshot.is_playing {
+                                        app2.update_prompt_open = true;
+                                        show_system_notification(
+                                            &format!("Resona v{} ready", info.version),
+                                            "Install & restart when ready.",
+                                        );
+                                    } else {
+                                        let _ = updater::launch_installer_and_exit(&path);
+                                    }
+                                }
+                                Err(e) => {
+                                    app2.update_state = DesktopUpdateState::Error(e.to_string());
+                                }
+                            }
+                            cx2.notify();
+                        });
+                    })
+                    .detach();
+                } else {
+                    show_system_notification(
+                        &format!("Update available: v{}", info.version),
+                        "Open Settings to download and install.",
+                    );
+                    app.update_state = DesktopUpdateState::Available(info);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn check_updates_manual(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !updater::is_release_build() {
+            self.toast(
+                NotificationType::Info,
+                "Auto-update runs on release builds only",
+                window,
+                cx,
+            );
+            return;
+        }
+        self.update_state = DesktopUpdateState::Checking;
+        cx.spawn_in(window, async move |this, cx| {
+            let found = smol::unblock(updater::fetch_latest_release).await;
+            let _ = this.update_in(cx, |app, window, cx| {
+                match found {
+                    Some(info) => {
+                        app.update_state = DesktopUpdateState::Available(info.clone());
+                        if app.config.auto_update {
+                            app.download_update(info, window, cx);
+                        }
+                    }
+                    None => {
+                        app.update_state = DesktopUpdateState::Idle;
+                        app.toast(NotificationType::Success, "You're up to date", window, cx);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    pub fn download_update(
+        &mut self,
+        info: DesktopReleaseInfo,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.update_state = DesktopUpdateState::Downloading {
+            info: info.clone(),
+            percent: 0,
+            downloaded_bytes: 0,
+            total_bytes: 0,
+        };
+        show_system_notification(
+            &format!("Downloading Resona v{}", info.version),
+            "Starting download...",
+        );
+        self.toast(
+            NotificationType::Info,
+            format!("Downloading v{}...", info.version),
+            window,
+            cx,
+        );
+        let info_bg = info.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let res = smol::unblock(move || {
+                updater::download_update(&info_bg, &|_pct, _done, _tot| {})
+            })
+            .await;
+            let _ = this.update_in(cx, |app, window, cx| {
+                match res {
+                    Ok(path) => {
+                        app.update_state = DesktopUpdateState::ReadyToInstall {
+                            info: info.clone(),
+                            installer_path: path.clone(),
+                        };
+                        show_system_notification(
+                            &format!("Resona v{} ready", info.version),
+                            "Download complete. Ready to install.",
+                        );
+                        if app.config.auto_update && !app.audio_snapshot.is_playing {
+                            let _ = updater::launch_installer_and_exit(&path);
+                        } else {
+                            app.update_prompt_open = true;
+                        }
+                    }
+                    Err(e) => {
+                        app.update_state = DesktopUpdateState::Error(e.to_string());
+                        show_system_notification("Update download failed", &e.to_string());
+                        app.toast(NotificationType::Error, "Update download failed", window, cx);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    pub fn install_ready_update(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let DesktopUpdateState::ReadyToInstall { installer_path, .. } = &self.update_state {
+            self.update_prompt_open = false;
+            if let Err(e) = updater::launch_installer_and_exit(installer_path) {
+                self.toast(NotificationType::Error, e.to_string(), window, cx);
+            }
+            cx.notify();
+        }
+    }
+
+    pub fn dismiss_update_prompt(&mut self, cx: &mut Context<Self>) {
+        self.update_prompt_open = false;
         cx.notify();
     }
 
@@ -3638,12 +3934,42 @@ pub(crate) fn sync_library_collections_from_track(
     }
 }
 
-/// Removes explicit tracks/cards from a search payload when explicit content is disabled.
+/// Removes explicit tracks/cards (and unmarked duplicates of explicit songs) when explicit content is disabled.
 pub fn filter_search_explicit(data: &mut SearchResponseData) {
+    let mut explicit_keys: HashSet<String> = HashSet::new();
+    for tr in &data.tracks {
+        if tr.is_explicit && !is_clean_edit_title(&tr.title) {
+            explicit_keys.insert(canonical_track_key(&tr.title, &tr.artists));
+        }
+    }
+    if let Some(top) = &data.top_result
+        && top.is_explicit
+        && !is_clean_edit_title(&top.title)
+    {
+        let guess_art = top
+            .subtitle
+            .split(['·', '•'])
+            .nth(1)
+            .map(str::trim)
+            .unwrap_or("");
+        if !guess_art.is_empty() {
+            explicit_keys.insert(canonical_track_key(
+                &top.title,
+                &[ArtistRef {
+                    name: guess_art.to_string(),
+                    id: None,
+                }],
+            ));
+        }
+    }
     if data.top_result.as_ref().is_some_and(|c| c.is_explicit) {
         data.top_result = None;
     }
-    data.tracks.retain(|t| !t.is_explicit);
+    data.tracks.retain(|t| {
+        !t.is_explicit
+            && (is_clean_edit_title(&t.title)
+                || !explicit_keys.contains(&canonical_track_key(&t.title, &t.artists)))
+    });
     data.albums.retain(|c| !c.is_explicit);
     data.playlists.retain(|c| !c.is_explicit);
     data.podcasts.retain(|c| !c.is_explicit);
@@ -4088,6 +4414,60 @@ mod tests {
         assert!(is_safe_https_url("https://rr1.googlevideo.com/videoplayback?id=1"));
         assert!(!is_safe_https_url("http://insecure.example.com/a"));
         assert!(!is_safe_https_url("https://ok.example.com/a\r\nX-Inject: 1"));
+    }
+
+    #[test]
+    fn explicit_dedup_key_and_updater_validators_work() {
+        use super::{canonical_track_key, filter_search_explicit, is_clean_edit_title, updater};
+        use crate::models::SearchResponseData;
+
+        let art = vec![ArtistRef {
+            name: "Artist X".into(),
+            id: None,
+        }];
+        assert_eq!(
+            canonical_track_key("Song XYZ (Explicit)", &art),
+            canonical_track_key("Song XYZ (Official Video)", &art)
+        );
+        assert!(is_clean_edit_title("Song XYZ (Clean)"));
+        assert!(!is_clean_edit_title("Song XYZ (Official Audio)"));
+
+        let mut sr = SearchResponseData {
+            tracks: vec![
+                TrackItem {
+                    video_id: "exp1".into(),
+                    title: "Song XYZ".into(),
+                    artists: art.clone(),
+                    is_explicit: true,
+                    ..Default::default()
+                },
+                TrackItem {
+                    video_id: "dup1".into(),
+                    title: "Song XYZ (Official Video)".into(),
+                    artists: art.clone(),
+                    is_explicit: false,
+                    ..Default::default()
+                },
+                TrackItem {
+                    video_id: "cln1".into(),
+                    title: "Song XYZ (Clean)".into(),
+                    artists: art,
+                    is_explicit: false,
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        filter_search_explicit(&mut sr);
+        assert_eq!(sr.tracks.len(), 1);
+        assert_eq!(sr.tracks[0].video_id, "cln1");
+
+        assert!(updater::is_newer_semver("v1.2.0", "1.1.9"));
+        assert!(!updater::is_newer_semver("v1.0.0", "1.0.0"));
+        assert!(!updater::is_newer_semver("0.9.9", "1.0.0"));
+        assert!(updater::is_allowed_update_url("https://github.com/ALPHAX28/Resona/releases/download/v1.0.0/Resona-Setup-v1.0.0.exe"));
+        assert!(!updater::is_allowed_update_url("https://evil.example.com/Resona.exe"));
+        assert!(!updater::is_allowed_update_url("http://github.com/a.exe"));
     }
 
     #[test]

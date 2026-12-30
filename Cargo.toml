@@ -11,11 +11,13 @@ bytes = "1"
 dirs = "6.0"
 futures = "0.3"
 image = "0.25"
+notify-rust = "4.19"
 raw-window-handle = "0.6"
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "native-tls", "charset", "http2", "system-proxy", "json"] }
 rodio = "0.23"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+sha2 = "0.10"
 smol = "2.0"
 souvlaki = "0.9"
 

@@ -63,6 +63,9 @@ import com.resona.music.model.AppConfig
 import com.resona.music.model.AppThemeMode
 import com.resona.music.model.AudioQualityPref
 import com.resona.music.model.BackdropStyle
+import com.resona.music.player.ReleaseUpdateInfo
+import com.resona.music.player.ResonaUpdater
+import com.resona.music.player.UpdateState
 import com.resona.music.ui.components.FrostedPillButton
 import com.resona.music.ui.components.GlassCard
 import com.resona.music.ui.components.PageBackPill
@@ -98,6 +101,11 @@ fun AccountSettingsScreen(
     downloadsMb: Float = 0f,
     downloadsCount: Int = 0,
     onClearDownloads: () -> Unit = {},
+    updateState: UpdateState = UpdateState.Idle,
+    onSetAutoUpdate: (Boolean) -> Unit = {},
+    onCheckUpdates: () -> Unit = {},
+    onDownloadUpdate: (ReleaseUpdateInfo) -> Unit = {},
+    onInstallUpdate: () -> Unit = {},
 ) {
     val palette = currentGlassPalette()
     val context = LocalContext.current
@@ -326,6 +334,92 @@ fun AccountSettingsScreen(
                     HorizontalDivider(color = palette.subtleBorder)
                     SettingActionRow("Equalizer", "Tune presets and bass boost", Icons.Rounded.GraphicEq, onOpenEqualizer)
                     SettingActionRow("Sleep Timer", "Auto-pause playback after countdown", Icons.Rounded.Timer, onOpenSleepTimer)
+                }
+            }
+        }
+
+        // Updates
+        item(key = "set-updates") {
+            GlassCard {
+                Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Updates", color = palette.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    SettingToggleRow(
+                        title = "Auto-Update",
+                        subtitle = if (ResonaUpdater.isReleaseBuild) {
+                            "Download updates automatically"
+                        } else {
+                            "Dev build — release checks off"
+                        },
+                        checked = config.autoUpdate,
+                        onCheckedChange = onSetAutoUpdate,
+                    )
+                    if (ResonaUpdater.isReleaseBuild) {
+                        HorizontalDivider(color = palette.subtleBorder)
+                        when (updateState) {
+                            is UpdateState.Available -> Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Update available: v${updateState.info.version}", color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("Ready to download", color = palette.textMuted, fontSize = 12.sp)
+                                }
+                                FrostedPillButton("Download", primary = true, onClick = { onDownloadUpdate(updateState.info) })
+                            }
+                            is UpdateState.Downloading -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    "Downloading v${updateState.info.version} (${updateState.percent}%)",
+                                    color = palette.textPrimary,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(CircleShape)
+                                        .background(palette.subtleBorder),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(updateState.percent.coerceIn(0, 100) / 100f)
+                                            .height(6.dp)
+                                            .clip(CircleShape)
+                                            .background(ResonaWaveMint),
+                                    )
+                                }
+                            }
+                            is UpdateState.ReadyToInstall -> Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Ready to install: v${updateState.info.version}", color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("Tap to update and restart", color = palette.textMuted, fontSize = 12.sp)
+                                }
+                                FrostedPillButton("Install", primary = true, onClick = onInstallUpdate)
+                            }
+                            is UpdateState.Checking -> Text("Checking for updates...", color = palette.textMuted, fontSize = 12.5.sp)
+                            is UpdateState.Error -> Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(updateState.message, color = palette.textMuted, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
+                                FrostedPillButton("Retry", onClick = onCheckUpdates)
+                            }
+                            UpdateState.Idle -> Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("You're up to date", color = palette.textMuted, fontSize = 12.5.sp)
+                                FrostedPillButton("Check", onClick = onCheckUpdates)
+                            }
+                        }
+                    }
                 }
             }
         }

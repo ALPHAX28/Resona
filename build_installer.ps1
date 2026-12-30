@@ -1,5 +1,6 @@
 param(
     [switch]$SkipTests,
+    [switch]$ReleaseBuild,
     [string]$Version = ""
 )
 
@@ -20,6 +21,11 @@ if ([string]::IsNullOrWhiteSpace($Version)) {
 }
 $Version = $Version.TrimStart('v')
 $env:RESONA_VERSION = $Version
+if ($ReleaseBuild) {
+    $env:RESONA_RELEASE_BUILD = "1"
+} else {
+    Remove-Item Env:RESONA_RELEASE_BUILD -ErrorAction SilentlyContinue
+}
 
 Write-Host "==> 1. Stopping running Resona instances..."
 Stop-Process -Name "resona" -Force -ErrorAction SilentlyContinue

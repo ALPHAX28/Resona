@@ -135,6 +135,7 @@ object ResonaDownloads {
         context: Context,
         track: TrackItem,
         stream: ResolvedStreamInfo,
+        onProgress: ((downloadedBytes: Long, totalBytes: Long) -> Unit)? = null,
     ): Result<File> = withContext(Dispatchers.IO) {
         ensureLoaded(context)
         if (!isValidVideoId(track.videoId)) {
@@ -160,6 +161,7 @@ object ResonaDownloads {
             if (knownStartTotal != null && knownStartTotal > MAX_DOWNLOAD_BYTES) {
                 return@withContext Result.failure(IllegalStateException("File exceeds maximum download size"))
             }
+            var lastNotifyMs = 0L
             tmp.outputStream().use { output ->
                 val buf = ByteArray(32 * 1024)
                 while (expectedTotal == null || offset < expectedTotal) {
@@ -199,10 +201,16 @@ object ResonaDownloads {
                                 val read = input.read(buf)
                                 if (read <= 0) break
                                 chunkRead += read
-                                if (offset + chunkRead > MAX_DOWNLOAD_BYTES) {
+                                val curBytes = offset + chunkRead
+                                if (curBytes > MAX_DOWNLOAD_BYTES) {
                                     throw IllegalStateException("File exceeds maximum download size")
                                 }
                                 output.write(buf, 0, read)
+                                val now = System.currentTimeMillis()
+                                if (onProgress != null && now - lastNotifyMs >= 250L) {
+                                    lastNotifyMs = now
+                                    onProgress(curBytes, expectedTotal ?: 0L)
+                                }
                             }
                         }
                         if (resp.code == 200) {
@@ -213,6 +221,7 @@ object ResonaDownloads {
                     if (chunkRead <= 0L) break
                 }
             }
+            onProgress?.invoke(offset, expectedTotal ?: offset)
             if (offset <= 0L) {
                 tmp.delete()
                 return@withContext Result.failure(IllegalStateException("Downloaded file is empty"))
@@ -296,5 +305,66 @@ object ResonaDownloads {
             _downloads.value = emptyList()
             persistLocked(context, emptyList())
         }
+    }
+
+    suspend fun downloadAlbum(
+        context: Context,
+        albumTitle: String,
+        tracks: List<TrackItem>,
+        resolveStream: suspend (String) -> ResolvedStreamInfo?,
+    ): Pair<Int, Int> = withContext(Dispatchers.IO) {
+        ensureLoaded(context)
+        val total = tracks.size
+        if (total == 0) return@withContext 0 to 0
+        val notifId = 3200 + (albumTitle.hashCode() and 0x3FF)
+        var succeeded = 0
+        var failed = 0
+        tracks.forEachIndexed { idx, track ->
+            val basePct = (idx * 100) / total
+            if (isDownloaded(context, track.videoId)) {
+                succeeded++
+                ResonaNotifications.showDownloadProgress(
+                    context,
+                    notifId,
+                    "Downloading $albumTitle",
+                    "${idx + 1}/$total · ${track.title}",
+                    ((idx + 1) * 100) / total,
+                    indeterminate = false,
+                )
+                return@forEachIndexed
+            }
+            val stream = resolveStream(track.videoId)
+            if (stream == null) {
+                failed++
+                return@forEachIndexed
+            }
+            val result = downloadTrack(context, track, stream) { done, len ->
+                val trackPct = if (len > 0L) (done * 100L / len).toInt().coerceIn(0, 100) else 0
+                val overall = (basePct + (trackPct / total)).coerceIn(0, 99)
+                ResonaNotifications.showDownloadProgress(
+                    context,
+                    notifId,
+                    "Downloading $albumTitle",
+                    "${idx + 1}/$total · ${track.title} ($overall%)",
+                    overall,
+                    indeterminate = false,
+                )
+            }
+            if (result.isSuccess) succeeded++ else failed++
+        }
+        val ok = failed == 0
+        val summary = if (ok) {
+            "$succeeded song${if (succeeded == 1) "" else "s"} saved offline"
+        } else {
+            "$succeeded saved, $failed failed"
+        }
+        ResonaNotifications.showDownloadComplete(
+            context,
+            notifId,
+            if (ok) "Album downloaded: $albumTitle" else "Album download partial: $albumTitle",
+            summary,
+            success = ok,
+        )
+        succeeded to failed
     }
 }

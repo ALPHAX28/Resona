@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radio
@@ -273,6 +274,7 @@ fun AlbumScreen(
     bottomPadding: Dp,
     onBack: () -> Unit,
     onToggleSave: (AlbumDetailData) -> Unit,
+    onDownloadAlbum: (AlbumDetailData) -> Unit,
     onOpenArtist: (String) -> Unit,
     onPlayTrack: (TrackItem, List<TrackItem>?) -> Unit,
     onEnqueueTrack: (TrackItem) -> Unit,
@@ -342,6 +344,14 @@ fun AlbumScreen(
                         text = if (isSaved) "Saved" else "Save",
                         leadingIcon = if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                         onClick = { onToggleSave(data) },
+                    )
+                }
+                if (data.tracks.isNotEmpty()) {
+                    FrostedPillButton(
+                        text = "Download Album",
+                        leadingIcon = Icons.Rounded.Download,
+                        onClick = { onDownloadAlbum(data) },
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }

@@ -19,6 +19,8 @@ import com.resona.music.model.ResolvedStreamInfo
 import com.resona.music.model.SearchFilter
 import com.resona.music.model.SearchResponseData
 import com.resona.music.model.TrackItem
+import com.resona.music.model.canonicalTrackKey
+import com.resona.music.model.isCleanEditTitle
 import com.resona.music.model.isSafeHttpsUrl
 import com.resona.music.model.stripPlayStatsText
 import kotlinx.coroutines.Dispatchers
@@ -229,8 +231,11 @@ class InnerTubeClient(context: Context) {
         val homeRoot = homeDef.await()
         if (homeRoot != null) {
             shelves += parseShelvesFromBrowse(homeRoot)
-            // Pull 1st continuation page for deeper varied sections
-            findFirstContinuationToken(homeRoot)?.let { ctoken ->
+            // Pull up to 2 continuation pages for richer curated shelves (Trending, New albums & singles, Cozy Season, etc.)
+            var nextToken = findFirstContinuationToken(homeRoot)
+            var hops = 0
+            while (nextToken != null && hops < 2 && shelves.size < 14) {
+                hops++
                 val contRoot = postMusicJson(
                     "browse",
                     buildJsonObject {
@@ -242,23 +247,23 @@ class InnerTubeClient(context: Context) {
                                 put("gl", countryCode)
                             })
                         })
-                        put("continuation", ctoken)
+                        put("continuation", nextToken)
                     }.toString(),
                     retries = 1,
                 )
-                contRoot?.let { cr ->
-                    parseShelvesFromBrowse(cr).forEach { shelf ->
-                        if (shelves.none { it.title.equals(shelf.title, ignoreCase = true) }) {
-                            shelves += shelf
-                        }
+                if (contRoot == null) break
+                parseShelvesFromBrowse(contRoot).forEach { shelf ->
+                    if (shelves.none { it.title.equals(shelf.title, ignoreCase = true) }) {
+                        shelves += shelf
                     }
                 }
+                nextToken = findFirstContinuationToken(contRoot)
             }
         }
 
-        // Augment with Explore shelves (New releases, charts, curated playlists) so Home stays rich
+        // Augment with Explore shelves (New releases, charts, curated playlists) so Home stays rich and varied
         val exploreRoot = exploreDef.await()
-        if (exploreRoot != null && shelves.size < 8) {
+        if (exploreRoot != null && shelves.size < 12) {
             parseShelvesFromBrowse(exploreRoot).forEach { shelf ->
                 val isDup = shelves.any { it.title.equals(shelf.title, ignoreCase = true) }
                 if (!isDup && !shelf.title.contains("video", ignoreCase = true)) {
@@ -266,7 +271,7 @@ class InnerTubeClient(context: Context) {
                 }
             }
         }
-        shelves
+        shelves.distinctBy { it.title.lowercase() }
     }
 
     suspend fun fetchExplore(countryCode: String = "IN"): ExploreData = coroutineScope {
@@ -521,11 +526,70 @@ class InnerTubeClient(context: Context) {
             }
         }
 
-        // Always prioritize official music songs above raw videos unless only videos match
-        val promotedSongTop = if (topTrack?.isOfficialMusic != true && tracks.isNotEmpty()) tracks.first() else null
-        val finalTopTrack = promotedSongTop ?: topTrack ?: tracks.firstOrNull() ?: videos.firstOrNull()
+        // Propagate explicit flags across duplicate uploads of the same song and deduplicate strictly
+        // (preferring official YT Music songs over video uploads; keeping explicit flag if any copy is marked explicit).
+        val explicitKeys = mutableSetOf<String>()
+        fun collectExplicit(t: TrackItem) {
+            if (t.isExplicit && !isCleanEditTitle(t.title)) {
+                explicitKeys += canonicalTrackKey(t.title, t.artists)
+            }
+        }
+        topTrack?.let(::collectExplicit)
+        tracks.forEach(::collectExplicit)
+        videos.forEach(::collectExplicit)
+        if (topResult?.isExplicit == true && !isCleanEditTitle(topResult!!.title)) {
+            val topArt = topResult!!.subtitle.substringAfter("·").substringAfter("•").substringBefore("·").substringBefore("•").trim()
+            if (topArt.isNotBlank()) {
+                explicitKeys += canonicalTrackKey(topResult!!.title, listOf(ArtistRef(topArt)))
+            }
+        }
+
+        fun applyExplicitFlag(t: TrackItem): TrackItem {
+            if (t.isExplicit || isCleanEditTitle(t.title)) return t
+            val key = canonicalTrackKey(t.title, t.artists)
+            return if (key in explicitKeys) t.copy(isExplicit = true) else t
+        }
+
+        val dedupedTracks = mutableListOf<TrackItem>()
+        val trackKeyIndex = mutableMapOf<String, Int>()
+        tracks.map(::applyExplicitFlag).forEach { candidate ->
+            val key = canonicalTrackKey(candidate.title, candidate.artists)
+            val existingIdx = trackKeyIndex[key]
+            if (existingIdx == null) {
+                trackKeyIndex[key] = dedupedTracks.size
+                dedupedTracks += candidate
+            } else {
+                val cur = dedupedTracks[existingIdx]
+                val curScore = (if (cur.isExplicit) 4 else 0) + (if (cur.album != null) 2 else 0) + (if (cur.durationSeconds != null) 1 else 0)
+                val candScore = (if (candidate.isExplicit) 4 else 0) + (if (candidate.album != null) 2 else 0) + (if (candidate.durationSeconds != null) 1 else 0)
+                if (candScore > curScore) {
+                    dedupedTracks[existingIdx] = candidate
+                } else if (candidate.isExplicit && !cur.isExplicit) {
+                    dedupedTracks[existingIdx] = cur.copy(isExplicit = true)
+                }
+            }
+        }
+
+        val dedupedVideos = mutableListOf<TrackItem>()
+        val seenVideoKeys = mutableSetOf<String>()
+        videos.map(::applyExplicitFlag).forEach { candidate ->
+            val key = canonicalTrackKey(candidate.title, candidate.artists)
+            if (key !in trackKeyIndex && seenVideoKeys.add(key)) {
+                dedupedVideos += candidate
+            }
+        }
+
+        val normalizedTopTrack = topTrack?.let(::applyExplicitFlag)
+        val promotedSongTop = when {
+            normalizedTopTrack?.isOfficialMusic == true -> dedupedTracks.firstOrNull {
+                canonicalTrackKey(it.title, it.artists) == canonicalTrackKey(normalizedTopTrack.title, normalizedTopTrack.artists)
+            } ?: normalizedTopTrack
+            dedupedTracks.isNotEmpty() -> dedupedTracks.first()
+            else -> null
+        }
+        val finalTopTrack = promotedSongTop ?: normalizedTopTrack ?: dedupedVideos.firstOrNull()
         val finalTopCard = when {
-            promotedSongTop != null && topResult?.kind == "video" -> MediaCardItem(
+            promotedSongTop != null && (topResult?.kind == "video" || topResult?.kind == "song") -> MediaCardItem(
                 kind = "song",
                 id = promotedSongTop.videoId,
                 title = promotedSongTop.title,
@@ -534,7 +598,14 @@ class InnerTubeClient(context: Context) {
                 videoId = promotedSongTop.videoId,
                 isExplicit = promotedSongTop.isExplicit,
             )
-            topResult != null -> topResult
+            topResult != null -> {
+                val trKey = finalTopTrack?.let { canonicalTrackKey(it.title, it.artists) }
+                if (topResult!!.kind == "song" && trKey != null && trKey in explicitKeys && !isCleanEditTitle(topResult!!.title)) {
+                    topResult!!.copy(isExplicit = true)
+                } else {
+                    topResult
+                }
+            }
             else -> finalTopTrack?.let {
                 MediaCardItem(
                     kind = if (it.isOfficialMusic) "song" else "video",
@@ -553,8 +624,8 @@ class InnerTubeClient(context: Context) {
             filter = filter.apiParam,
             topResult = finalTopCard,
             topTrack = finalTopTrack,
-            tracks = tracks,
-            videos = videos,
+            tracks = dedupedTracks,
+            videos = dedupedVideos,
             albums = albums,
             artists = artists,
             playlists = playlists,
@@ -1426,7 +1497,24 @@ class InnerTubeClient(context: Context) {
         var explicit = false
         findAllKeys(obj, "musicInlineBadgeRenderer") { badge ->
             val iconType = badge["icon"]?.digStr("iconType").orEmpty()
-            if (iconType.contains("EXPLICIT", ignoreCase = true)) explicit = true
+            val label = badge["accessibilityData"]?.digStr("accessibilityData", "label").orEmpty()
+            if (iconType.contains("EXPLICIT", ignoreCase = true) || label.contains("EXPLICIT", ignoreCase = true)) {
+                explicit = true
+            }
+        }
+        if (!explicit) {
+            findAllKeys(obj, "metadataBadgeRenderer") { badge ->
+                val iconType = badge["icon"]?.digStr("iconType").orEmpty()
+                val label = badge["label"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val tooltip = badge["tooltip"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                if (iconType.contains("EXPLICIT", ignoreCase = true) ||
+                    label.equals("Explicit", ignoreCase = true) ||
+                    label.equals("E", ignoreCase = true) ||
+                    tooltip.contains("Explicit", ignoreCase = true)
+                ) {
+                    explicit = true
+                }
+            }
         }
         return explicit
     }

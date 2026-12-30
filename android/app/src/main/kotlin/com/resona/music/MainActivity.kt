@@ -35,7 +35,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -59,6 +61,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.resona.music.model.LibraryTab
 import com.resona.music.model.MainTab
 import com.resona.music.model.MoodItem
+import com.resona.music.player.UpdateState
 import com.resona.music.ui.components.FloatingBottomDock
 import com.resona.music.ui.components.LocalQueuedTrackIds
 import com.resona.music.ui.components.MiniPlayerPill
@@ -171,6 +174,8 @@ fun ResonaRootApp(vm: ResonaViewModel) {
     val activeSheet by vm.activeSheet.collectAsStateWithLifecycle()
     val downloadedTracks by vm.downloadedTracks.collectAsStateWithLifecycle()
     val downloadingIds by vm.downloadingIds.collectAsStateWithLifecycle()
+    val updateState by vm.updateState.collectAsStateWithLifecycle()
+    val updatePromptDialog by vm.updatePromptDialog.collectAsStateWithLifecycle()
     val downloadedIds = remember(downloadedTracks) { downloadedTracks.mapTo(HashSet()) { it.videoId } }
 
     var toastText by remember { mutableStateOf<String?>(null) }
@@ -441,6 +446,7 @@ fun ResonaRootApp(vm: ResonaViewModel) {
                                     bottomPadding = bottomDockClearance,
                                     onBack = { vm.goBack() },
                                     onToggleSave = vm::toggleSavedAlbum,
+                                    onDownloadAlbum = vm::downloadAlbum,
                                     onOpenArtist = { id -> vm.navigate(ResonaScreenRoute.Artist(id)) },
                                     onPlayTrack = vm::playTrack,
                                     onEnqueueTrack = vm::enqueueTrack,
@@ -511,6 +517,11 @@ fun ResonaRootApp(vm: ResonaViewModel) {
                                     downloadsMb = vm.downloadsMb(),
                                     downloadsCount = downloadedTracks.size,
                                     onClearDownloads = vm::clearDownloads,
+                                    updateState = updateState,
+                                    onSetAutoUpdate = vm::setAutoUpdate,
+                                    onCheckUpdates = vm::checkForUpdatesManual,
+                                    onDownloadUpdate = vm::downloadUpdate,
+                                    onInstallUpdate = vm::installReadyUpdate,
                                 )
                             }
                         }
@@ -667,6 +678,42 @@ fun ResonaRootApp(vm: ResonaViewModel) {
             onToggleDownload = vm::toggleDownload,
             onFetchArtistPreview = vm::fetchArtistPreview,
         )
+
+        // Update Ready Prompt (shown when Auto-Update downloads during playback or manual download finishes)
+        val readyState = updateState as? UpdateState.ReadyToInstall
+        if (updatePromptDialog && readyState != null) {
+            AlertDialog(
+                onDismissRequest = vm::dismissUpdatePrompt,
+                containerColor = palette.sheetBg,
+                title = {
+                    Text(
+                        "Update Ready: v${readyState.info.version}",
+                        color = palette.textPrimary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                },
+                text = {
+                    Text(
+                        if (playback.isPlaying) {
+                            "A new version is downloaded. Install and restart now? Playback will pause."
+                        } else {
+                            "A new version is ready to install and restart."
+                        },
+                        color = palette.textMuted,
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = vm::installReadyUpdate) {
+                        Text("Install & Restart", fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = vm::dismissUpdatePrompt) {
+                        Text("Later", color = palette.textMuted)
+                    }
+                },
+            )
+        }
 
         // Floating Toast Feedback Pill
         AnimatedVisibility(

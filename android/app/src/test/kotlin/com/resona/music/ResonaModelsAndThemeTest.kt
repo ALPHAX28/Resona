@@ -15,9 +15,13 @@ import com.resona.music.model.LyricsData
 import com.resona.music.model.RepeatMode
 import com.resona.music.model.TrackItem
 import com.resona.music.model.formatDurationMs
+import com.resona.music.model.canonicalTrackKey
+import com.resona.music.model.isCleanEditTitle
 import com.resona.music.model.isSafeHttpsUrl
 import com.resona.music.model.isValidVideoId
 import com.resona.music.model.stripPlayStatsText
+import com.resona.music.player.isAllowedUpdateUrl
+import com.resona.music.player.isNewerSemver
 import com.resona.music.ui.theme.ResonaWaveMint
 import com.resona.music.ui.theme.buildGlassPalette
 import org.junit.Assert.assertEquals
@@ -126,5 +130,23 @@ class ResonaModelsAndThemeTest {
         assertFalse(isSafeHttpsUrl("http://insecure.example.com/audio.m4a"))
         assertFalse(isSafeHttpsUrl("file:///etc/passwd"))
         assertFalse(isSafeHttpsUrl("https://ok.com\r\nInjected: bad"))
+    }
+
+    @Test
+    fun explicitCanonicalKeyAndUpdaterValidatorsWork() {
+        val art = listOf(ArtistRef(name = "Artist X"))
+        assertEquals(
+            canonicalTrackKey("Song XYZ (Explicit)", art),
+            canonicalTrackKey("Song XYZ (Official Video)", art),
+        )
+        assertTrue(isCleanEditTitle("Song XYZ (Clean)"))
+        assertFalse(isCleanEditTitle("Song XYZ (Official Audio)"))
+
+        assertTrue(isNewerSemver("v1.2.0", "1.1.9"))
+        assertFalse(isNewerSemver("v1.0.0", "1.0.0"))
+        assertFalse(isNewerSemver("v0.9.5", "1.0.0"))
+        assertTrue(isAllowedUpdateUrl("https://github.com/ALPHAX28/Resona/releases/download/v1.0.1/Resona-v1.0.1-release.apk"))
+        assertFalse(isAllowedUpdateUrl("https://evil.example.com/Resona.apk"))
+        assertFalse(isAllowedUpdateUrl("http://github.com/Resona.apk"))
     }
 }

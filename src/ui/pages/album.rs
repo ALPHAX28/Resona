@@ -188,7 +188,23 @@ pub fn render(
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.toggle_save_album(&album_for_save, window, cx);
                                 })),
-                            ),
+                            )
+                            .when(!album.tracks.is_empty(), |this| {
+                                let dl_title = album.title.clone();
+                                let dl_tracks = album.tracks.clone();
+                                this.child(
+                                    glass_cta_pill(
+                                        "alb-download",
+                                        AppIcon::ArrowDown,
+                                        "Download Album",
+                                        false,
+                                        palette,
+                                    )
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.download_album(dl_title.clone(), dl_tracks.clone(), window, cx);
+                                    })),
+                                )
+                            }),
                     ),
             ),
         ),

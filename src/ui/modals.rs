@@ -28,6 +28,8 @@ pub fn render_modals(
         render_timer_modal(app, vw, palette, cx).into_any_element()
     } else if app.details_modal_open {
         render_details_modal(app, vw, palette, cx).into_any_element()
+    } else if app.update_prompt_open {
+        render_update_modal(app, vw, palette, cx).into_any_element()
     } else {
         return None;
     };
@@ -47,6 +49,7 @@ pub fn render_modals(
                 this.eq_modal_open = false;
                 this.sleep_timer_modal_open = false;
                 this.details_modal_open = false;
+                this.update_prompt_open = false;
                 cx.notify();
             }))
             .child(modal_card)
@@ -955,6 +958,101 @@ fn render_details_modal(
                             div().into_any_element()
                         })
                     },
+                ),
+        )
+        .into_any_element()
+}
+
+fn render_update_modal(
+    app: &mut PulseMusicApp,
+    vw: f32,
+    palette: GlassPalette,
+    cx: &mut Context<PulseMusicApp>,
+) -> AnyElement {
+    let version = match &app.update_state {
+        crate::services::updater::DesktopUpdateState::ReadyToInstall { info, .. } => {
+            info.version.clone()
+        }
+        _ => String::new(),
+    };
+    let is_playing = app.audio_snapshot.is_playing;
+    let body_text = if is_playing {
+        format!("Resona v{version} is ready. Install and restart now? Playback will pause.")
+    } else {
+        format!("Resona v{version} is downloaded and ready to install.")
+    };
+
+    v_flex()
+        .id("resona-update-modal")
+        .w(px((vw - 48.0).clamp(320.0, 440.0)))
+        .p_6()
+        .gap_4()
+        .rounded(px(22.))
+        .bg(palette.window_bg)
+        .border_1()
+        .border_color(palette.specular_border)
+        .shadow_2xl()
+        .on_click(|_, _, cx| cx.stop_propagation())
+        .child(
+            div()
+                .text_size(px(19.))
+                .font_weight(FontWeight::BOLD)
+                .text_color(palette.text_primary)
+                .child(format!("Update Ready: v{version}")),
+        )
+        .child(
+            div()
+                .text_size(px(13.5))
+                .line_height(px(20.))
+                .text_color(palette.text_muted)
+                .child(body_text),
+        )
+        .child(
+            h_flex()
+                .w_full()
+                .justify_end()
+                .gap_2p5()
+                .child(
+                    h_flex()
+                        .id("upd-modal-later")
+                        .px_4()
+                        .py_2()
+                        .rounded_full()
+                        .bg(palette.pill_bg)
+                        .border_1()
+                        .border_color(palette.subtle_border)
+                        .cursor_pointer()
+                        .hover(|s| s.bg(palette.card_hover_bg))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.dismiss_update_prompt(cx);
+                        }))
+                        .child(
+                            div()
+                                .text_size(px(13.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(palette.text_primary)
+                                .child("Later"),
+                        ),
+                )
+                .child(
+                    h_flex()
+                        .id("upd-modal-install")
+                        .px_4()
+                        .py_2()
+                        .rounded_full()
+                        .bg(palette.cta_bg)
+                        .cursor_pointer()
+                        .hover(|s| s.opacity(0.9))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.install_ready_update(window, cx);
+                        }))
+                        .child(
+                            div()
+                                .text_size(px(13.))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(palette.cta_fg)
+                                .child("Install & Restart"),
+                        ),
                 ),
         )
         .into_any_element()

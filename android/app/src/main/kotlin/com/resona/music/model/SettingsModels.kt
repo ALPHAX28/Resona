@@ -130,6 +130,7 @@ data class AppConfig(
     val autoplayRadio: Boolean = true,
     val persistentSlowRetry: Boolean = true,
     val allowExplicit: Boolean = true,
+    val autoUpdate: Boolean = true,
     val audioQuality: AudioQualityPref = AudioQualityPref.BEST_M4A,
     val countryCode: String = "IN",
     val cacheLimitMb: Int = 1024,

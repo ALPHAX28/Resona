@@ -44,6 +44,10 @@ def main() -> int:
         assert ytm_bridge._is_safe_https_url("https://rr1.googlevideo.com/videoplayback?id=1") is True
         assert ytm_bridge._is_safe_https_url("http://example.com/a") is False
         assert ytm_bridge._is_safe_https_url("https://example.com/a\r\nX: 1") is False
+        assert ytm_bridge._canonical_track_key("Song XYZ (Explicit)", [{"name": "Artist X"}]) == ytm_bridge._canonical_track_key("Song XYZ (Official Video)", [{"name": "Artist X"}])
+        assert ytm_bridge._is_clean_edit_title("Song XYZ (Clean)") is True
+        assert ytm_bridge._is_clean_edit_title("Song XYZ (Official Audio)") is False
+        assert ytm_bridge._has_explicit_flag({"badges": [{"icon": {"iconType": "MUSIC_EXPLICIT_BADGE"}}]}) is True
 
         ping = call(proc, 1, "ping", {})
         assert ping.get("ok") is True

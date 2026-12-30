@@ -684,10 +684,39 @@ pub fn render(
     );
 
     let shelves = app.home_shelves.clone();
+    let trending_pos = shelves
+        .iter()
+        .position(|s| s.title.to_ascii_lowercase().contains("trending") && !s.tracks.is_empty());
+    let new_releases_pos = shelves.iter().position(|s| {
+        let low = s.title.to_ascii_lowercase();
+        (low.contains("new") && (low.contains("album") || low.contains("single") || low.contains("release")))
+            && !s.items.is_empty()
+    });
+
+    // Build ordered shelf indices: Trending first (right under Top Picks), then New albums & singles, then remaining shelves
+    let mut ordered: Vec<(usize, crate::models::CatalogShelf)> = Vec::new();
+    let mut used = std::collections::HashSet::new();
+    if let Some(ix) = trending_pos {
+        used.insert(ix);
+        ordered.push((ix, shelves[ix].clone()));
+    }
+    if let Some(ix) = new_releases_pos
+        && used.insert(ix)
+    {
+        ordered.push((ix, shelves[ix].clone()));
+    }
     for (s_ix, shelf) in shelves.into_iter().enumerate() {
+        if used.contains(&s_ix) {
+            continue;
+        }
         if s_ix == 0 && !top_songs.is_empty() && !shelf.tracks.is_empty() {
             continue;
         }
+        ordered.push((s_ix, shelf));
+    }
+
+    for (order_ix, (s_ix, shelf)) in ordered.into_iter().enumerate() {
+        let is_trending = shelf.title.to_ascii_lowercase().contains("trending") && !shelf.tracks.is_empty();
         let mut section = v_flex().w_full().gap_4().child(
             h_flex()
                 .items_center()
@@ -731,9 +760,97 @@ pub fn render(
                 }),
         );
 
-        let shelf_body: AnyElement = if !shelf.tracks.is_empty() && shelf.items.is_empty() {
+        let shelf_body: AnyElement = if is_trending {
+            let trend_tracks: Vec<TrackItem> = shelf.tracks.iter().take(8).cloned().collect();
+            let queue_ctx = shelf.tracks.clone();
+            let left_col: Vec<(usize, TrackItem)> = trend_tracks
+                .iter()
+                .cloned()
+                .enumerate()
+                .filter(|(i, _)| i % 2 == 0)
+                .collect();
+            let right_col: Vec<(usize, TrackItem)> = trend_tracks
+                .iter()
+                .cloned()
+                .enumerate()
+                .filter(|(i, _)| i % 2 == 1)
+                .collect();
+            let render_col = |items: Vec<(usize, TrackItem)>,
+                              col_id: &'static str,
+                              queue_ctx: Vec<TrackItem>,
+                              palette: GlassPalette,
+                              cx: &mut Context<PulseMusicApp>| {
+                v_flex().flex_1().min_w_0().gap_2().children(items.into_iter().map(
+                    |(rank_ix, tr)| {
+                        let play_tr = tr.clone();
+                        let q_click = queue_ctx.clone();
+                        let thumb = tr.thumbnail_url.clone().unwrap_or_default();
+                        h_flex()
+                            .id((col_id, rank_ix))
+                            .w_full()
+                            .p_2p5()
+                            .gap_3()
+                            .items_center()
+                            .rounded(px(14.))
+                            .bg(palette.card_bg)
+                            .border_1()
+                            .border_color(palette.subtle_border)
+                            .cursor_pointer()
+                            .hover(|s| {
+                                s.bg(palette.card_hover_bg)
+                                    .border_color(palette.specular_border)
+                            })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.play_track(play_tr.clone(), Some(q_click.clone()), false, cx);
+                            }))
+                            .child(
+                                div()
+                                    .w(px(24.))
+                                    .text_center()
+                                    .text_size(px(14.))
+                                    .font_weight(FontWeight::EXTRA_BOLD)
+                                    .text_color(if rank_ix < 3 {
+                                        palette.accent
+                                    } else {
+                                        palette.text_muted
+                                    })
+                                    .child(format!("{}", rank_ix + 1)),
+                            )
+                            .child(cover_art(tr.thumbnail_url.as_deref(), 46., 10., palette))
+                            .child(
+                                v_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .gap_0p5()
+                                    .child(
+                                        div()
+                                            .truncate()
+                                            .text_size(px(13.5))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(palette.text_primary)
+                                            .child(tr.title.clone()),
+                                    )
+                                    .child(
+                                        div()
+                                            .truncate()
+                                            .text_size(px(12.))
+                                            .text_color(palette.text_muted)
+                                            .child(tr.artist_line()),
+                                    ),
+                            )
+                    },
+                ))
+            };
+            h_flex()
+                .w_full()
+                .gap_3()
+                .items_start()
+                .child(render_col(left_col, "trend-l", queue_ctx.clone(), palette, cx))
+                .child(render_col(right_col, "trend-r", queue_ctx, palette, cx))
+                .into_any_element()
+        } else if !shelf.tracks.is_empty() && shelf.items.is_empty() {
             horizontal_track_shelf(
-                match s_ix {
+                match order_ix {
                     0 => "home-ts0",
                     1 => "home-ts1",
                     2 => "home-ts2",
@@ -752,7 +869,7 @@ pub fn render(
             .into_any_element()
         } else {
             horizontal_shelf(
-                match s_ix {
+                match order_ix {
                     0 => "home-c0",
                     1 => "home-c1",
                     2 => "home-c2",
@@ -767,7 +884,7 @@ pub fn render(
                     _ => "home-cx",
                 },
                 &shelf.items,
-                card_w,
+                if order_ix % 3 == 2 { card_w * 0.92 } else { card_w },
                 palette,
                 cx,
             )

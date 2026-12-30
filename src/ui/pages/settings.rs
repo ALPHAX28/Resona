@@ -3,6 +3,7 @@ use gpui_kit::{
     component::{
         Icon, Sizable, h_flex, notification::NotificationType, switch::Switch, v_flex,
     },
+    prelude::FluentBuilder as _,
     *,
 };
 
@@ -522,7 +523,103 @@ pub fn render(
                         cx.notify();
                     })),
                 ),
-        );
+        )
+        .child(setting_switch(
+            "set-auto-update",
+            "Auto-Update",
+            if crate::services::updater::is_release_build() {
+                "Download updates automatically"
+            } else {
+                "Dev build — release checks off"
+            },
+            app.config.auto_update,
+            palette,
+            cx.listener(|this, next: &bool, window, cx| {
+                this.set_auto_update(*next, window, cx);
+            }),
+        ))
+        .when(crate::services::updater::is_release_build(), |this| {
+            this.child(
+                h_flex()
+                    .pt_2p5()
+                    .border_t_1()
+                    .border_color(palette.subtle_border)
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .child(
+                        div()
+                            .text_size(px(12.5))
+                            .text_color(palette.text_muted)
+                            .child(match &app.update_state {
+                                crate::services::updater::DesktopUpdateState::Idle => {
+                                    "You're up to date".to_string()
+                                }
+                                crate::services::updater::DesktopUpdateState::Checking => {
+                                    "Checking for updates...".to_string()
+                                }
+                                crate::services::updater::DesktopUpdateState::Available(info) => {
+                                    format!("Update available: v{}", info.version)
+                                }
+                                crate::services::updater::DesktopUpdateState::Downloading {
+                                    info,
+                                    percent,
+                                    ..
+                                } => format!("Downloading v{} ({percent}%)", info.version),
+                                crate::services::updater::DesktopUpdateState::ReadyToInstall {
+                                    info,
+                                    ..
+                                } => format!("Ready to install: v{}", info.version),
+                                crate::services::updater::DesktopUpdateState::Error(msg) => {
+                                    msg.clone()
+                                }
+                            }),
+                    )
+                    .child(match app.update_state.clone() {
+                        crate::services::updater::DesktopUpdateState::Available(info) => {
+                            compact_action_pill(
+                                "upd-download",
+                                AppIcon::ArrowDown,
+                                "Download",
+                                true,
+                                palette,
+                            )
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.download_update(info.clone(), window, cx);
+                            }))
+                            .into_any_element()
+                        }
+                        crate::services::updater::DesktopUpdateState::ReadyToInstall { .. } => {
+                            compact_action_pill(
+                                "upd-install",
+                                AppIcon::RefreshCw,
+                                "Install",
+                                true,
+                                palette,
+                            )
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.install_ready_update(window, cx);
+                            }))
+                            .into_any_element()
+                        }
+                        crate::services::updater::DesktopUpdateState::Idle
+                        | crate::services::updater::DesktopUpdateState::Error(_) => {
+                            compact_action_pill(
+                                "upd-check",
+                                AppIcon::RefreshCw,
+                                "Check",
+                                false,
+                                palette,
+                            )
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.check_updates_manual(window, cx);
+                            }))
+                            .into_any_element()
+                        }
+                        _ => div().into_any_element(),
+                    }),
+            )
+        });
 
     let backup_card = glass_card(palette)
         .w_full()

@@ -166,6 +166,8 @@ pub struct AppConfig {
     pub autoplay_radio: bool,
     #[serde(default = "default_true_flag")]
     pub allow_explicit: bool,
+    #[serde(default = "default_true_flag")]
+    pub auto_update: bool,
     pub audio_quality: AudioQualityPref,
     pub volume: f32,
     pub country_code: String,
@@ -278,6 +280,7 @@ impl Default for AppConfig {
             prefetch_next_track: true,
             autoplay_radio: true,
             allow_explicit: true,
+            auto_update: true,
             audio_quality: AudioQualityPref::BestAvailable,
             volume: 0.78,
             country_code: "ZZ".to_string(),

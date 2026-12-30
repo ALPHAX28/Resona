@@ -174,6 +174,7 @@ impl DesktopDownloads {
         stream_url: &str,
         headers: &std::collections::HashMap<String, String>,
         known_filesize: Option<u64>,
+        on_progress: Option<&(dyn Fn(u64, u64) + Send + Sync)>,
     ) -> Result<PathBuf> {
         if !is_valid_video_id(&track.video_id) {
             return Err(anyhow!("Invalid track ID"));
@@ -204,7 +205,7 @@ impl DesktopDownloads {
         }
 
         let tmp = self.dir.join(format!("{}.audio.tmp", track.video_id));
-        let res = self.download_chunked(&tmp, stream_url, headers, known_filesize);
+        let res = self.download_chunked(&tmp, stream_url, headers, known_filesize, on_progress);
         let outcome = match res {
             Ok(()) => {
                 if fs::rename(&tmp, &target).is_err() {
@@ -245,11 +246,13 @@ impl DesktopDownloads {
         stream_url: &str,
         headers: &std::collections::HashMap<String, String>,
         known_filesize: Option<u64>,
+        on_progress: Option<&(dyn Fn(u64, u64) + Send + Sync)>,
     ) -> Result<()> {
         let mut out = fs::File::create(tmp)?;
         let mut offset = 0u64;
         let mut expected_total = known_filesize.filter(|&n| n > 0);
         let mut buf = vec![0u8; 32 * 1024];
+        let mut last_notify = std::time::Instant::now() - Duration::from_secs(1);
 
         while expected_total.is_none_or(|t| offset < t) {
             let end = expected_total
@@ -300,6 +303,12 @@ impl DesktopDownloads {
                     return Err(anyhow!("File exceeds maximum download size"));
                 }
                 out.write_all(&buf[..n])?;
+                if let Some(cb) = on_progress
+                    && last_notify.elapsed() >= Duration::from_millis(200)
+                {
+                    last_notify = std::time::Instant::now();
+                    cb(offset + chunk_read, expected_total.unwrap_or(0));
+                }
             }
             if status.as_u16() == 200 {
                 offset += chunk_read;
@@ -311,6 +320,9 @@ impl DesktopDownloads {
             }
         }
         out.flush()?;
+        if let Some(cb) = on_progress {
+            cb(offset, expected_total.unwrap_or(offset));
+        }
         if offset == 0 {
             return Err(anyhow!("Downloaded file is empty"));
         }

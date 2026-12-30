@@ -38,10 +38,16 @@ import com.resona.music.model.PodcastDetailData
 import com.resona.music.model.SearchFilter
 import com.resona.music.model.SearchResponseData
 import com.resona.music.model.TrackItem
+import com.resona.music.model.canonicalTrackKey
+import com.resona.music.model.isCleanEditTitle
 import com.resona.music.player.PlaybackController
+import com.resona.music.player.ReleaseUpdateInfo
 import com.resona.music.player.ResonaAudioCache
 import com.resona.music.player.ResonaDownloads
 import com.resona.music.player.ResonaMediaBridge
+import com.resona.music.player.ResonaNotifications
+import com.resona.music.player.ResonaUpdater
+import com.resona.music.player.UpdateState
 import com.resona.music.ui.theme.ResonaWaveMint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -174,6 +180,8 @@ class ResonaViewModel(application: Application) : AndroidViewModel(application) 
     val playback: StateFlow<PlaybackUiState> = player.state
     val downloadedTracks: StateFlow<List<TrackItem>> = ResonaDownloads.downloads
     val downloadingIds: StateFlow<Set<String>> = ResonaDownloads.downloadingIds
+    val updateState: StateFlow<UpdateState> = ResonaUpdater.state
+    val updatePromptDialog: StateFlow<Boolean> = ResonaUpdater.promptDialog
 
     private val artistPreviewCache = mutableMapOf<String, ArtistDetailData>()
 
@@ -183,6 +191,16 @@ class ResonaViewModel(application: Application) : AndroidViewModel(application) 
         loadExploreIfNeeded()
         observeActiveArtworkForAccent()
         observeNetworkForRecovery()
+        if (ResonaUpdater.isReleaseBuild) {
+            viewModelScope.launch {
+                ResonaUpdater.checkForUpdate(
+                    context = appContext,
+                    autoUpdateEnabled = config.value.autoUpdate,
+                    isPlaybackActive = playback.value.isPlaying,
+                    manualCheck = false,
+                )
+            }
+        }
     }
 
     private fun observeActiveArtworkForAccent() {
@@ -487,10 +505,26 @@ class ResonaViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun filterSearchForExplicit(res: SearchResponseData): SearchResponseData {
         if (config.value.allowExplicit) return res
-        val filteredTracks = res.tracks.filterNot { it.isExplicit }
-        val filteredVideos = res.videos.filterNot { it.isExplicit }
+        val explicitKeys = buildSet {
+            res.topTrack?.takeIf { it.isExplicit && !isCleanEditTitle(it.title) }?.let {
+                add(canonicalTrackKey(it.title, it.artists))
+            }
+            res.tracks.filter { it.isExplicit && !isCleanEditTitle(it.title) }.forEach {
+                add(canonicalTrackKey(it.title, it.artists))
+            }
+            res.videos.filter { it.isExplicit && !isCleanEditTitle(it.title) }.forEach {
+                add(canonicalTrackKey(it.title, it.artists))
+            }
+        }
+        fun isBlocked(t: TrackItem): Boolean {
+            if (t.isExplicit) return true
+            if (isCleanEditTitle(t.title)) return false
+            return canonicalTrackKey(t.title, t.artists) in explicitKeys
+        }
+        val filteredTracks = res.tracks.filterNot(::isBlocked)
+        val filteredVideos = res.videos.filterNot(::isBlocked)
         val filteredAlbums = res.albums.filterNot { it.isExplicit }
-        val topTrack = res.topTrack?.takeUnless { it.isExplicit } ?: filteredTracks.firstOrNull() ?: filteredVideos.firstOrNull()
+        val topTrack = res.topTrack?.takeUnless(::isBlocked) ?: filteredTracks.firstOrNull() ?: filteredVideos.firstOrNull()
         val topResult = res.topResult?.takeUnless { it.isExplicit } ?: topTrack?.let {
             MediaCardItem(
                 kind = if (it.isOfficialMusic) "song" else "video",
@@ -708,18 +742,137 @@ class ResonaViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         if (track.videoId in downloadingIds.value) return
+        val notifId = 2000 + (track.videoId.hashCode() and 0x3FF)
         viewModelScope.launch {
             showToast("Downloading \"${track.title}\"...")
+            ResonaNotifications.showDownloadProgress(
+                appContext,
+                notifId,
+                "Downloading ${track.title}",
+                "Preparing...",
+                0,
+                indeterminate = true,
+            )
             val preferM4a = config.value.audioQuality == AudioQualityPref.BEST_M4A
             val stream = api.resolveAudioStream(track.videoId, preferBestM4a = preferM4a)
             if (stream == null) {
+                ResonaNotifications.showDownloadComplete(
+                    appContext,
+                    notifId,
+                    "Download failed",
+                    track.title,
+                    success = false,
+                )
                 showToast("Download failed — check connection")
                 return@launch
             }
-            ResonaDownloads.downloadTrack(appContext, track, stream)
-                .onSuccess { showToast("Downloaded \"${track.title}\"") }
-                .onFailure { showToast("Download failed") }
+            ResonaDownloads.downloadTrack(appContext, track, stream) { done, total ->
+                val pct = if (total > 0L) (done * 100L / total).toInt().coerceIn(0, 100) else 0
+                val label = if (total > 0L) {
+                    "${"%.1f".format(done / 1048576f)} / ${"%.1f".format(total / 1048576f)} MB ($pct%)"
+                } else {
+                    "${"%.1f".format(done / 1048576f)} MB"
+                }
+                ResonaNotifications.showDownloadProgress(
+                    appContext,
+                    notifId,
+                    "Downloading ${track.title}",
+                    label,
+                    pct,
+                    indeterminate = total <= 0L,
+                )
+            }
+                .onSuccess {
+                    ResonaNotifications.showDownloadComplete(
+                        appContext,
+                        notifId,
+                        "Downloaded",
+                        track.title,
+                        success = true,
+                    )
+                    showToast("Downloaded \"${track.title}\"")
+                }
+                .onFailure {
+                    ResonaNotifications.showDownloadComplete(
+                        appContext,
+                        notifId,
+                        "Download failed",
+                        track.title,
+                        success = false,
+                    )
+                    showToast("Download failed")
+                }
         }
+    }
+
+    fun downloadAlbum(album: AlbumDetailData) {
+        if (album.tracks.isEmpty()) return
+        viewModelScope.launch {
+            showToast("Downloading album \"${album.title}\"...")
+            val preferM4a = config.value.audioQuality == AudioQualityPref.BEST_M4A
+            val (okCount, failCount) = ResonaDownloads.downloadAlbum(
+                context = appContext,
+                albumTitle = album.title,
+                tracks = album.tracks,
+                resolveStream = { vid -> api.resolveAudioStream(vid, preferBestM4a = preferM4a) },
+            )
+            if (failCount == 0) {
+                showToast("Downloaded \"${album.title}\" ($okCount songs)")
+            } else {
+                showToast("\"${album.title}\": $okCount saved, $failCount failed")
+            }
+        }
+    }
+
+    fun setAutoUpdate(enabled: Boolean) {
+        repo.updateConfig { it.copy(autoUpdate = enabled) }
+        if (enabled && ResonaUpdater.isReleaseBuild) {
+            val st = ResonaUpdater.state.value
+            if (st is UpdateState.Available) {
+                downloadUpdate(st.info)
+            }
+        }
+    }
+
+    fun checkForUpdatesManual() {
+        if (!ResonaUpdater.isReleaseBuild) {
+            showToast("Auto-update runs on release builds only")
+            return
+        }
+        viewModelScope.launch {
+            ResonaUpdater.checkForUpdate(
+                context = appContext,
+                autoUpdateEnabled = config.value.autoUpdate,
+                isPlaybackActive = playback.value.isPlaying,
+                manualCheck = true,
+            )
+        }
+    }
+
+    fun downloadUpdate(info: ReleaseUpdateInfo) {
+        viewModelScope.launch {
+            showToast("Downloading v${info.version}...")
+            ResonaUpdater.downloadUpdate(
+                context = appContext,
+                info = info,
+                autoInstallWhenIdle = config.value.autoUpdate,
+                isPlaybackActive = playback.value.isPlaying,
+            ).onFailure {
+                showToast("Update download failed")
+            }
+        }
+    }
+
+    fun installReadyUpdate() {
+        val ready = ResonaUpdater.state.value as? UpdateState.ReadyToInstall ?: return
+        ResonaUpdater.dismissPrompt()
+        if (!ResonaUpdater.launchInstaller(appContext, ready.apkFile)) {
+            showToast("Allow installs from Resona in system settings")
+        }
+    }
+
+    fun dismissUpdatePrompt() {
+        ResonaUpdater.dismissPrompt()
     }
 
     fun removeDownload(videoId: String) {

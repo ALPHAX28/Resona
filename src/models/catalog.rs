@@ -113,6 +113,60 @@ pub fn is_safe_https_url(url: &str) -> bool {
     !host.is_empty() && !host.contains(' ') && !host.contains('\\')
 }
 
+/// Returns true if a track title denotes a clean / radio-edited variant.
+pub fn is_clean_edit_title(title: &str) -> bool {
+    let lower = title.to_ascii_lowercase();
+    lower.contains("(clean)")
+        || lower.contains("[clean]")
+        || lower.contains("(radio edit)")
+        || lower.contains("[radio edit]")
+        || lower.contains("clean version")
+}
+
+/// Builds a normalized `(title|primary_artist)` key so duplicate uploads collapse together.
+pub fn canonical_track_key(title: &str, artists: &[ArtistRef]) -> String {
+    let mut t = title.to_lowercase();
+    for marker in [
+        "(official video)",
+        "(official audio)",
+        "(official music video)",
+        "(official lyric video)",
+        "(lyric video)",
+        "(lyrics)",
+        "(explicit)",
+        "[explicit]",
+        "(audio)",
+        "(full song)",
+        "(full video)",
+        "(music video)",
+        "(video song)",
+        "(hd)",
+        "(4k)",
+        "[hd]",
+        "[4k]",
+    ] {
+        t = t.replace(marker, " ");
+    }
+    let norm_title: String = t
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let primary_artist: String = artists
+        .first()
+        .map(|a| {
+            a.name
+                .to_lowercase()
+                .split(|c: char| !c.is_alphanumeric())
+                .filter(|s| !s.is_empty())
+                .take(2)
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .unwrap_or_default();
+    format!("{norm_title}|{primary_artist}")
+}
+
 /// Normalized media card used inside Home shelves, Explore, Search, Artist discography, and Library.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct MediaCardItem {

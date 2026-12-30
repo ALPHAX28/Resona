@@ -316,29 +316,59 @@ fun HomeScreen(
             }
         }
 
-        // 4. First Track Shelf -> YT Music Mobile "Quick Picks" 4-track horizontal pager
-        val trackShelves = shelves.filter { it.tracks.isNotEmpty() }
-        val cardShelves = shelves.filter { it.items.isNotEmpty() }
+        // 4. Ordered Editorial Flow:
+        //    Quick Picks / Song Mixes -> Trending (Ranked) -> Spotlight -> New albums & singles -> Varied Shelves
+        val trendingShelf = shelves.firstOrNull {
+            it.title.contains("trending", ignoreCase = true) && it.tracks.isNotEmpty()
+        }
+        val firstMixShelf = shelves.firstOrNull {
+            it.tracks.isNotEmpty() && it != trendingShelf
+        }
+        val newReleasesShelf = shelves.firstOrNull { s ->
+            val low = s.title.lowercase()
+            s.items.isNotEmpty() && low.contains("new") && (low.contains("album") || low.contains("single") || low.contains("release"))
+        }
+        val usedTitles = mutableSetOf<String>()
+        firstMixShelf?.let { usedTitles += it.title.lowercase() }
+        trendingShelf?.let { usedTitles += it.title.lowercase() }
+        newReleasesShelf?.let { usedTitles += it.title.lowercase() }
 
-        val firstTracks = trackShelves.firstOrNull()
-        if (firstTracks != null) {
+        // Song Mixes / Quick Picks
+        if (firstMixShelf != null) {
             item(key = "home-quick-picks") {
                 QuickPicksHorizontalPager(
-                    title = firstTracks.title.ifBlank { "Quick Picks" },
+                    title = firstMixShelf.title.ifBlank { "Quick Picks" },
                     subtitle = null,
-                    tracks = firstTracks.tracks,
+                    tracks = firstMixShelf.tracks,
                     activeVideoId = activeVideoId,
                     isBuffering = isBuffering,
                     networkMonitor = networkMonitor,
-                    onPlayTrack = { t -> onPlayTrack(t, firstTracks.tracks) },
-                    onPlayAll = { onPlayTrack(firstTracks.tracks.first(), firstTracks.tracks) },
+                    onPlayTrack = { t -> onPlayTrack(t, firstMixShelf.tracks) },
+                    onPlayAll = { onPlayTrack(firstMixShelf.tracks.first(), firstMixShelf.tracks) },
                     onEnqueueTrack = onEnqueueTrack,
                     onTrackMore = onTrackMore,
                 )
             }
         }
 
-        // 5. Editorial Spotlight Showcase
+        // Trending (directly under Song Mixes, distinct ranked chart layout)
+        if (trendingShelf != null) {
+            item(key = "home-trending-ranked") {
+                TrendingRankedPager(
+                    title = trendingShelf.title.ifBlank { "Trending" },
+                    tracks = trendingShelf.tracks,
+                    activeVideoId = activeVideoId,
+                    isBuffering = isBuffering,
+                    networkMonitor = networkMonitor,
+                    onPlayTrack = { t -> onPlayTrack(t, trendingShelf.tracks) },
+                    onPlayAll = { onPlayTrack(trendingShelf.tracks.first(), trendingShelf.tracks) },
+                    onEnqueueTrack = onEnqueueTrack,
+                    onTrackMore = onTrackMore,
+                )
+            }
+        }
+
+        // 5. Daily Editorial Spotlight Showcase
         if (spotlightCards.isNotEmpty()) {
             item(key = "home-spotlight") {
                 MobileSpotlightBanner(
@@ -366,12 +396,12 @@ fun HomeScreen(
             }
         }
 
-        // 6. Interleaved Carousels & Remaining Track Shelves
-        cardShelves.forEachIndexed { idx, shelf ->
-            item(key = "home-cards-$idx-${shelf.title}") {
+        // 6. New albums & singles directly below Spotlight
+        if (newReleasesShelf != null) {
+            item(key = "home-new-releases") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        text = shelf.title.ifBlank { "Curated Collections" },
+                        text = newReleasesShelf.title.ifBlank { "New albums & singles" },
                         color = palette.textPrimary,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -381,12 +411,12 @@ fun HomeScreen(
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        items(shelf.items, key = { "mc_${idx}_${it.id}_${it.title}" }) { card ->
+                        items(newReleasesShelf.items, key = { "nr_${it.id}_${it.title}" }) { card ->
                             MediaGridCard(
                                 card = card,
                                 networkMonitor = networkMonitor,
                                 onClick = { onOpenCard(card) },
-                                modifier = Modifier.width(152.dp),
+                                modifier = Modifier.width(156.dp),
                             )
                         }
                     }
@@ -394,7 +424,59 @@ fun HomeScreen(
             }
         }
 
-        trackShelves.drop(1).forEachIndexed { idx, shelf ->
+        // 7. Remaining varied shelves (Cozy Season, mixes, charts, playlists, artists, extra songs)
+        val remainingCardShelves = shelves.filter { it.items.isNotEmpty() && it.title.lowercase() !in usedTitles }
+        val remainingTrackShelves = shelves.filter { it.tracks.isNotEmpty() && it.title.lowercase() !in usedTitles }
+
+        remainingCardShelves.forEachIndexed { idx, shelf ->
+            item(key = "home-cards-$idx-${shelf.title}") {
+                val allArtists = shelf.items.all { it.kind.equals("artist", ignoreCase = true) }
+                when {
+                    allArtists -> ArtistCircleShelf(
+                        title = shelf.title.ifBlank { "Artists" },
+                        items = shelf.items,
+                        networkMonitor = networkMonitor,
+                        onOpenCard = onOpenCard,
+                    )
+                    idx % 3 == 0 -> CompactTwoRowMixShelf(
+                        title = shelf.title.ifBlank { "Curated Mixes" },
+                        items = shelf.items,
+                        networkMonitor = networkMonitor,
+                        onOpenCard = onOpenCard,
+                    )
+                    idx % 3 == 1 -> TallEditorialCardShelf(
+                        title = shelf.title.ifBlank { "Featured Picks" },
+                        items = shelf.items,
+                        networkMonitor = networkMonitor,
+                        onOpenCard = onOpenCard,
+                    )
+                    else -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            text = shelf.title.ifBlank { "Curated Collections" },
+                            color = palette.textPrimary,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            items(shelf.items, key = { "mc_${idx}_${it.id}_${it.title}" }) { card ->
+                                MediaGridCard(
+                                    card = card,
+                                    networkMonitor = networkMonitor,
+                                    onClick = { onOpenCard(card) },
+                                    modifier = Modifier.width(152.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        remainingTrackShelves.forEachIndexed { idx, shelf ->
             item(key = "home-tracks-extra-$idx-${shelf.title}") {
                 QuickPicksHorizontalPager(
                     title = shelf.title.ifBlank { "More Tracks" },
@@ -631,6 +713,274 @@ private fun MobileSpotlightBanner(
                             .width(if (active) 20.dp else 5.dp)
                             .clip(CircleShape)
                             .background(if (active) palette.textPrimary else palette.textMuted.copy(alpha = 0.35f)),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrendingRankedPager(
+    title: String,
+    tracks: List<TrackItem>,
+    activeVideoId: String?,
+    isBuffering: Boolean,
+    networkMonitor: NetworkMonitor,
+    onPlayTrack: (TrackItem) -> Unit,
+    onPlayAll: () -> Unit,
+    onEnqueueTrack: (TrackItem) -> Unit,
+    onTrackMore: (TrackItem) -> Unit,
+) {
+    val palette = currentGlassPalette()
+    val pages = remember(tracks) { tracks.take(16).chunked(4) }
+    val pagerState = rememberPagerState(pageCount = { pages.size })
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = title,
+                color = palette.textPrimary,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.ExtraBold,
+            )
+            FrostedPillButton(text = "Play all", compact = true, onClick = onPlayAll)
+        }
+        HorizontalPager(
+            state = pagerState,
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            pageSpacing = 12.dp,
+            pageSize = if (pages.size > 1) PageSize.Fixed(328.dp) else PageSize.Fill,
+        ) { pageIdx ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(palette.cardBg)
+                    .border(0.8.dp, palette.subtleBorder, RoundedCornerShape(18.dp))
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                pages[pageIdx].forEachIndexed { rowIdx, track ->
+                    val rank = pageIdx * 4 + rowIdx + 1
+                    TrackRowItem(
+                        track = track,
+                        indexNumber = rank,
+                        isActive = track.videoId == activeVideoId,
+                        isBuffering = isBuffering,
+                        networkMonitor = networkMonitor,
+                        onPlay = { onPlayTrack(track) },
+                        onAddQueue = { onEnqueueTrack(track) },
+                        onMore = { onTrackMore(track) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactTwoRowMixShelf(
+    title: String,
+    items: List<MediaCardItem>,
+    networkMonitor: NetworkMonitor,
+    onOpenCard: (MediaCardItem) -> Unit,
+) {
+    val palette = currentGlassPalette()
+    val cols = remember(items) { items.chunked(2) }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            text = title,
+            color = palette.textPrimary,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(cols.size, key = { "mixcol_${title}_$it" }) { colIdx ->
+                Column(
+                    modifier = Modifier.width(248.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    cols[colIdx].forEach { card ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(68.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(palette.cardBg)
+                                .border(0.8.dp, palette.subtleBorder, RoundedCornerShape(14.dp))
+                                .clickable { onOpenCard(card) }
+                                .padding(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            ResonaArtwork(
+                                url = card.thumbnailUrl,
+                                contentDescription = card.title,
+                                cornerRadius = 10.dp,
+                                networkMonitor = networkMonitor,
+                                targetSizePx = 220,
+                                modifier = Modifier.size(56.dp),
+                            )
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = card.title,
+                                    color = palette.textPrimary,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (card.subtitle.isNotBlank()) {
+                                    Text(
+                                        text = card.subtitle,
+                                        color = palette.textMuted,
+                                        fontSize = 11.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TallEditorialCardShelf(
+    title: String,
+    items: List<MediaCardItem>,
+    networkMonitor: NetworkMonitor,
+    onOpenCard: (MediaCardItem) -> Unit,
+) {
+    val palette = currentGlassPalette()
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            text = title,
+            color = palette.textPrimary,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            items(items, key = { "tall_${title}_${it.id}_${it.title}" }) { card ->
+                Box(
+                    modifier = Modifier
+                        .width(176.dp)
+                        .height(216.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(palette.cardBg)
+                        .border(0.8.dp, palette.subtleBorder, RoundedCornerShape(18.dp))
+                        .clickable { onOpenCard(card) },
+                ) {
+                    ResonaArtwork(
+                        url = card.thumbnailUrl,
+                        contentDescription = card.title,
+                        cornerRadius = 0.dp,
+                        networkMonitor = networkMonitor,
+                        targetSizePx = 560,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    0f to Color.Transparent,
+                                    0.45f to Color(0x4006080E),
+                                    1f to Color(0xEB06080E),
+                                ),
+                            ),
+                    )
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = card.title,
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (card.subtitle.isNotBlank()) {
+                            Text(
+                                text = card.subtitle,
+                                color = Color.White.copy(alpha = 0.78f),
+                                fontSize = 11.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArtistCircleShelf(
+    title: String,
+    items: List<MediaCardItem>,
+    networkMonitor: NetworkMonitor,
+    onOpenCard: (MediaCardItem) -> Unit,
+) {
+    val palette = currentGlassPalette()
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            text = title,
+            color = palette.textPrimary,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            items(items, key = { "art_${title}_${it.id}_${it.title}" }) { card ->
+                Column(
+                    modifier = Modifier
+                        .width(108.dp)
+                        .clickable { onOpenCard(card) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    ResonaArtwork(
+                        url = card.thumbnailUrl,
+                        contentDescription = card.title,
+                        cornerRadius = 54.dp,
+                        networkMonitor = networkMonitor,
+                        targetSizePx = 360,
+                        modifier = Modifier.size(104.dp),
+                    )
+                    Text(
+                        text = card.title,
+                        color = palette.textPrimary,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

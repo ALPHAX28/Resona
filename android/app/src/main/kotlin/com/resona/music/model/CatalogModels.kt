@@ -69,6 +69,34 @@ fun stripPlayStatsText(raw: String): String =
         .joinToString(" · ")
         .trim(',', ' ', '·', '•')
 
+private val NOISE_SUFFIX_REGEX = Regex(
+    """(?i)\s*[\(\[]\s*(?:official\s*(?:music\s*)?(?:video|audio|lyric\s*video|lyrics|visualizer|hd|4k)|lyric(?:s|\s*video)?|audio|full\s*(?:song|video|audio)|explicit|hd|4k|hq|mv|music\s*video|video\s*song|with\s*lyrics)\s*[\)\]]""",
+)
+private val CLEAN_EDIT_REGEX = Regex("""(?i)[\(\[]\s*(?:clean|radio\s*edit|edited)\s*[\)\]]|\bclean\s+version\b""")
+
+fun isCleanEditTitle(title: String): Boolean = CLEAN_EDIT_REGEX.containsMatchIn(title)
+
+fun canonicalTrackKey(title: String, artists: List<ArtistRef>): String {
+    var normTitle = title.lowercase()
+    while (true) {
+        val stripped = normTitle.replace(NOISE_SUFFIX_REGEX, " ")
+        if (stripped == normTitle) break
+        normTitle = stripped
+    }
+    normTitle = normTitle
+        .replace(Regex("""\b(?:feat\.?|ft\.?)\s+[^(\[]+"""), " ")
+        .replace(Regex("""[^a-z0-9\p{L}\p{N}]+"""), " ")
+        .trim()
+    val primaryArtist = artists.firstOrNull()?.name.orEmpty()
+        .lowercase()
+        .replace(Regex("""[^a-z0-9\p{L}\p{N}]+"""), " ")
+        .trim()
+        .split(" ")
+        .take(2)
+        .joinToString(" ")
+    return "$normTitle|$primaryArtist"
+}
+
 @Serializable
 data class MediaCardItem(
     val kind: String = "song",
