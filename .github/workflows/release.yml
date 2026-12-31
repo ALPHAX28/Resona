@@ -364,6 +364,11 @@ jobs:
               apk_row = f"| **Android** | [{apk_file}]({apk_url}) | `{tag}` | Android 8.0+ |"
               text = re.sub(r"^\|\s*\*\*Android\*\*.*$", apk_row, text, flags=re.MULTILINE)
 
+          text = re.sub(
+              r"https://img\.shields\.io/badge/release-[^?\"')]+",
+              f"https://img.shields.io/badge/release-{tag}-16E69D",
+              text,
+          )
           p.write_text(text, encoding="utf-8")
           PY
           if ! git diff --quiet README.md; then
