@@ -9,7 +9,7 @@ On-device library & playlists · Smart infinite queue · Synced lyrics · 5-band
 
 <p>
   <a href="https://github.com/ALPHAX28/Resona/actions/workflows/release.yml?query=branch%3Amain"><img alt="CI & Release (main)" src="https://github.com/ALPHAX28/Resona/actions/workflows/release.yml/badge.svg?branch=main" /></a>
-  <a href="https://github.com/ALPHAX28/Resona/releases/latest"><img alt="Release" src="https://img.shields.io/badge/release-v1.0.0-16E69D?style=flat-square&logo=github" /></a>
+  <a href="https://github.com/ALPHAX28/Resona/releases/latest"><img alt="Release" src="https://img.shields.io/badge/release-v1.0.2-16E69D?style=flat-square&logo=github" /></a>
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20Android-0A0F1A?style=flat-square" />
   <img alt="Desktop Stack" src="https://img.shields.io/badge/desktop-Rust%20%2B%20GPUI%20Kit-DEA584?style=flat-square" />
   <img alt="Android Stack" src="https://img.shields.io/badge/android-Kotlin%20%2B%20Jetpack%20Compose-7F52FF?style=flat-square" />
@@ -34,8 +34,8 @@ Pre-built binaries are published on the [GitHub Releases](https://github.com/ALP
 
 | Platform | Artifact | Version | Requirements |
 | :--- | :--- | :--- | :--- |
-| **Windows Desktop** | [Resona-Setup-v1.0.1.exe](https://github.com/ALPHAX28/Resona/releases/download/v1.0.1/Resona-Setup-v1.0.1.exe) | `v1.0.1` | Windows 10/11 |
-| **Android** | [Resona-v1.0.1-release.apk](https://github.com/ALPHAX28/Resona/releases/download/v1.0.1/Resona-v1.0.1-release.apk) | `v1.0.1` | Android 8.0+ |
+| **Windows Desktop** | [Resona-Setup-v1.0.2.exe](https://github.com/ALPHAX28/Resona/releases/download/v1.0.2/Resona-Setup-v1.0.2.exe) | `v1.0.2` | Windows 10/11 |
+| **Android** | [Resona-v1.0.2-release.apk](https://github.com/ALPHAX28/Resona/releases/download/v1.0.2/Resona-v1.0.2-release.apk) | `v1.0.2` | Android 8.0+ |
 
 ---
 
