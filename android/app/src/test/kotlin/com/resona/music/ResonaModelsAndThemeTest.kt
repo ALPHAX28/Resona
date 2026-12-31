@@ -12,6 +12,7 @@ import com.resona.music.model.LocalPlaylist
 import com.resona.music.model.LocalProfile
 import com.resona.music.model.LyricLine
 import com.resona.music.model.LyricsData
+import com.resona.music.model.MediaCardItem
 import com.resona.music.model.RepeatMode
 import com.resona.music.model.TrackItem
 import com.resona.music.model.formatDurationMs
@@ -23,6 +24,7 @@ import com.resona.music.model.stripPlayStatsText
 import com.resona.music.player.isAllowedUpdateUrl
 import com.resona.music.player.isNewerSemver
 import com.resona.music.ui.theme.ResonaWaveMint
+import com.resona.music.viewmodel.resolveBestArtistChannelId
 import com.resona.music.ui.theme.buildGlassPalette
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -148,5 +150,17 @@ class ResonaModelsAndThemeTest {
         assertTrue(isAllowedUpdateUrl("https://github.com/ALPHAX28/Resona/releases/download/v1.0.1/Resona-v1.0.1-release.apk"))
         assertFalse(isAllowedUpdateUrl("https://evil.example.com/Resona.apk"))
         assertFalse(isAllowedUpdateUrl("http://github.com/Resona.apk"))
+    }
+
+    @Test
+    fun resolveBestArtistChannelIdPrefersExactMatch() {
+        val candidates = listOf(
+            MediaCardItem(kind = "artist", title = "Ed Sheeran Tribute", browseId = "UCtribute"),
+            MediaCardItem(kind = "artist", title = "Ed Sheeran", browseId = ""),
+            MediaCardItem(kind = "artist", title = "ed sheeran", browseId = "UClmXPfaYhXOYsNn_QUyheWQ"),
+        )
+        assertEquals("UClmXPfaYhXOYsNn_QUyheWQ", resolveBestArtistChannelId("Ed Sheeran", candidates))
+        assertEquals("UCtribute", resolveBestArtistChannelId("Unknown Name", candidates))
+        assertEquals(null, resolveBestArtistChannelId("Ed Sheeran", listOf(MediaCardItem(kind = "artist", title = "Ed Sheeran", browseId = null))))
     }
 }

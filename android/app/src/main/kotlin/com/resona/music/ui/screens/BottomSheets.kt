@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.TimerOff
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -50,6 +51,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -143,8 +145,10 @@ fun ResonaModalHost(
         return
     }
 
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = sheetState,
         containerColor = palette.sheetBg,
     ) {
         Column(
@@ -252,25 +256,48 @@ fun ResonaModalHost(
                         mutableStateOf(
                             nowPlayingArtistInfo?.takeIf { info ->
                                 val first = artists.firstOrNull()
-                                first != null && (first.id == info.channelId || first.name.equals(info.name, ignoreCase = true))
+                                first != null && (
+                                    (!first.id.isNullOrBlank() && first.id == info.channelId) ||
+                                        (first.id.isNullOrBlank() && first.name.equals(info.name, ignoreCase = true))
+                                    )
                             },
                         )
                     }
                     var previewLoading by remember(t.videoId) { mutableStateOf(false) }
 
-                    androidx.compose.runtime.LaunchedEffect(selectedArtist?.id, selectedArtist?.name) {
+                    androidx.compose.runtime.LaunchedEffect(
+                        selectedArtist?.id,
+                        selectedArtist?.name,
+                        nowPlayingArtistInfo?.channelId,
+                        nowPlayingArtistInfo?.description,
+                    ) {
                         val art = selectedArtist ?: return@LaunchedEffect
                         val matchesActive = nowPlayingArtistInfo?.takeIf { info ->
-                            art.id == info.channelId || art.name.equals(info.name, ignoreCase = true)
+                            (!art.id.isNullOrBlank() && art.id == info.channelId) ||
+                                (art.id.isNullOrBlank() && art.name.equals(info.name, ignoreCase = true))
                         }
                         if (matchesActive != null) {
                             previewArtistInfo = matchesActive
                             previewLoading = false
                             return@LaunchedEffect
                         }
+                        val alreadyMatches = previewArtistInfo?.let { cur ->
+                            (!art.id.isNullOrBlank() && art.id == cur.channelId) ||
+                                (art.id.isNullOrBlank() && art.name.equals(cur.name, ignoreCase = true))
+                        } == true
+                        if (alreadyMatches) {
+                            previewLoading = false
+                            return@LaunchedEffect
+                        }
+                        previewArtistInfo = null
                         previewLoading = true
-                        previewArtistInfo = onFetchArtistPreview(art)
-                        previewLoading = false
+                        val fetched = onFetchArtistPreview(art)
+                        val stillSelected = selectedArtist?.id == art.id &&
+                            selectedArtist?.name.equals(art.name, ignoreCase = true)
+                        if (stillSelected) {
+                            previewArtistInfo = fetched
+                            previewLoading = false
+                        }
                     }
 
                     Column(
@@ -330,7 +357,7 @@ fun ResonaModalHost(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 ResonaArtwork(
-                                    url = previewArtistInfo?.thumbnailUrl ?: t.thumbnailUrl,
+                                    url = previewArtistInfo?.thumbnailUrl,
                                     contentDescription = previewArtistInfo?.name ?: activeArtist.name,
                                     circle = true,
                                     networkMonitor = networkMonitor,
@@ -355,14 +382,31 @@ fun ResonaModalHost(
                                 }
                             }
                             if (previewLoading && previewArtistInfo == null) {
-                                Text("Loading artist info...", color = palette.textMuted, fontSize = 12.5.sp)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(14.dp),
+                                        strokeWidth = 2.dp,
+                                        color = ResonaWaveMint,
+                                    )
+                                    Text("Loading artist bio...", color = palette.textMuted, fontSize = 12.5.sp)
+                                }
                             } else {
-                                previewArtistInfo?.description?.trim()?.takeIf { it.isNotEmpty() }?.let { bio ->
+                                val bio = previewArtistInfo?.description?.trim().orEmpty()
+                                if (bio.isNotEmpty()) {
                                     Text(
                                         text = bio,
                                         color = palette.textMuted,
                                         fontSize = 13.sp,
                                         lineHeight = 19.sp,
+                                    )
+                                } else {
+                                    Text(
+                                        text = "No bio available for this artist.",
+                                        color = palette.textMuted.copy(alpha = 0.78f),
+                                        fontSize = 12.5.sp,
                                     )
                                 }
                             }

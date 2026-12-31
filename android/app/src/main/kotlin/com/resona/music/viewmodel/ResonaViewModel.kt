@@ -222,6 +222,8 @@ class ResonaViewModel(application: Application) : AndroidViewModel(application) 
                     _nowPlayingArtistInfo.value = null
                     viewModelScope.launch {
                         api.fetchArtist(chId)?.let { data ->
+                            artistPreviewCache[chId.lowercase()] = data
+                            artistPreviewCache[data.channelId.lowercase()] = data
                             if (playback.value.activeTrack?.artists?.firstOrNull()?.id == chId) {
                                 _nowPlayingArtistInfo.value = data
                             }
@@ -373,7 +375,7 @@ class ResonaViewModel(application: Application) : AndroidViewModel(application) 
         if (name.isEmpty()) return
         viewModelScope.launch {
             val res = api.search(name, SearchFilter.ARTISTS)
-            val hit = res.artists.firstOrNull { !it.browseId.isNullOrBlank() }?.browseId
+            val hit = resolveBestArtistChannelId(name, res.artists)
             if (hit != null) {
                 navigate(ResonaScreenRoute.Artist(hit))
             } else {
@@ -389,11 +391,16 @@ class ResonaViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     suspend fun fetchArtistPreview(artist: com.resona.music.model.ArtistRef): ArtistDetailData? {
-        val key = (artist.id ?: artist.name).trim().lowercase()
+        val key = (artist.id?.takeIf { it.isNotBlank() } ?: artist.name).trim().lowercase()
+        if (key.isEmpty()) return null
         artistPreviewCache[key]?.let { return it }
         val channelId = artist.id?.takeIf { it.isNotBlank() } ?: run {
             val hit = api.search(artist.name, SearchFilter.ARTISTS)
-            hit.artists.firstOrNull { !it.browseId.isNullOrBlank() }?.browseId ?: return null
+            resolveBestArtistChannelId(artist.name, hit.artists) ?: return null
+        }
+        artistPreviewCache[channelId.lowercase()]?.let { cached ->
+            artistPreviewCache[key] = cached
+            return cached
         }
         val fetched = api.fetchArtist(channelId) ?: return null
         artistPreviewCache[key] = fetched
@@ -925,4 +932,15 @@ class ResonaViewModel(application: Application) : AndroidViewModel(application) 
     fun launchSystemEqualizer() {
         _activeSheet.value = ActiveBottomSheet.Equalizer
     }
+}
+
+internal fun resolveBestArtistChannelId(
+    targetName: String,
+    artists: List<com.resona.music.model.MediaCardItem>,
+): String? {
+    val normTarget = targetName.trim()
+    val candidates = artists.filter { !it.browseId.isNullOrBlank() }
+    if (candidates.isEmpty()) return null
+    val exact = candidates.firstOrNull { it.title.trim().equals(normTarget, ignoreCase = true) }
+    return (exact ?: candidates.first()).browseId
 }

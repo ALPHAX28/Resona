@@ -744,16 +744,25 @@ class InnerTubeClient(context: Context) {
         var shuffleId: String? = null
 
         findAllKeys(root, "musicImmersiveHeaderRenderer") { obj ->
-            name = obj["title"]?.let(::runsText).orEmpty()
-            desc = obj["description"]?.let(::runsText)
-            thumb = obj["thumbnail"]?.let(::extractThumbUrl)
-            radioId = obj["startRadioButton"]?.digStr("buttonRenderer", "navigationEndpoint", "watchEndpoint", "playlistId")
-            shuffleId = obj["playButton"]?.digStr("buttonRenderer", "navigationEndpoint", "watchEndpoint", "playlistId")
+            if (name.isBlank()) name = obj["title"]?.let(::runsText).orEmpty()
+            if (desc.isNullOrBlank()) desc = obj["description"]?.let(::runsText)?.takeIf { it.isNotBlank() }
+            if (thumb.isNullOrBlank()) thumb = obj["thumbnail"]?.let(::extractThumbUrl)
+            if (radioId == null) radioId = obj["startRadioButton"]?.digStr("buttonRenderer", "navigationEndpoint", "watchEndpoint", "playlistId")
+            if (shuffleId == null) shuffleId = obj["playButton"]?.digStr("buttonRenderer", "navigationEndpoint", "watchEndpoint", "playlistId")
         }
-        if (name.isBlank()) {
+        if (name.isBlank() || thumb.isNullOrBlank()) {
             findAllKeys(root, "musicVisualHeaderRenderer") { obj ->
-                name = obj["title"]?.let(::runsText).orEmpty()
-                thumb = obj["foregroundThumbnail"]?.let(::extractThumbUrl) ?: obj["thumbnail"]?.let(::extractThumbUrl)
+                if (name.isBlank()) name = obj["title"]?.let(::runsText).orEmpty()
+                if (thumb.isNullOrBlank()) {
+                    thumb = obj["foregroundThumbnail"]?.let(::extractThumbUrl) ?: obj["thumbnail"]?.let(::extractThumbUrl)
+                }
+            }
+        }
+        if (desc.isNullOrBlank()) {
+            findAllKeys(root, "musicDescriptionShelfRenderer") { obj ->
+                if (desc.isNullOrBlank()) {
+                    desc = obj["description"]?.let(::runsText)?.takeIf { it.isNotBlank() }
+                }
             }
         }
 

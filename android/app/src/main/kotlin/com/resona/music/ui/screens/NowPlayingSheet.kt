@@ -1478,7 +1478,7 @@ private fun ArtistAndSongInfoPane(
                     )
                 } else {
                     Text(
-                        text = "Loading full artist biography...",
+                        text = "No bio available for this artist.",
                         color = palette.textMuted.copy(alpha = 0.7f),
                         fontSize = 12.5.sp,
                     )

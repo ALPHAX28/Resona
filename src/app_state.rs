@@ -2627,7 +2627,8 @@ impl PulseMusicApp {
 
     pub fn select_details_artist(&mut self, artist: ArtistRef, cx: &mut Context<Self>) {
         self.details_selected_artist = Some(artist.clone());
-        let aid = artist.id.clone().filter(|id| !id.is_empty());
+        let aid = artist.id.clone().filter(|id| !id.trim().is_empty());
+        let target_name = strip_play_stats_text(&artist.name);
         if let Some(aid) = aid {
             if self
                 .details_artist_info
@@ -2658,6 +2659,46 @@ impl PulseMusicApp {
                     if let Ok(info) = res {
                         app.details_artist_info = Some(info);
                     }
+                    cx.notify();
+                });
+            })
+            .detach();
+        } else if !target_name.is_empty() && target_name != "Unknown Artist" {
+            self.details_artist_info = None;
+            self.details_artist_loading = true;
+            let sidecar = self.sidecar.clone();
+            let req_name = artist.name.clone();
+            cx.spawn(async move |this, cx| {
+                let search_res = sidecar
+                    .call::<SearchResponseData>(
+                        "search",
+                        json!({ "query": target_name, "filter": "artists" }),
+                    )
+                    .await;
+                let resolved_id = search_res
+                    .ok()
+                    .and_then(|sr| pick_best_artist_browse_id(&target_name, &sr.artists));
+                let res = if let Some(cid) = resolved_id {
+                    sidecar
+                        .call::<ArtistDetailData>("get_artist", json!({ "channel_id": cid }))
+                        .await
+                        .ok()
+                } else {
+                    None
+                };
+                let _ = this.update(cx, |app, cx| {
+                    let still_selected = app
+                        .details_selected_artist
+                        .as_ref()
+                        .is_some_and(|s| {
+                            s.id.as_deref().unwrap_or("").trim().is_empty()
+                                && s.name.eq_ignore_ascii_case(&req_name)
+                        });
+                    if !still_selected {
+                        return;
+                    }
+                    app.details_artist_loading = false;
+                    app.details_artist_info = res;
                     cx.notify();
                 });
             })
@@ -4648,4 +4689,59 @@ mod tests {
         assert_eq!(restored.theme_mode, ThemeModePref::System);
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn pick_best_artist_browse_id_prefers_exact_match() {
+        use super::pick_best_artist_browse_id;
+        use crate::models::MediaCardItem;
+
+        let list = vec![
+            MediaCardItem {
+                kind: "artist".to_string(),
+                title: "Ed Sheeran Tribute".to_string(),
+                browse_id: Some("UCtribute".to_string()),
+                ..Default::default()
+            },
+            MediaCardItem {
+                kind: "artist".to_string(),
+                title: "Ed Sheeran".to_string(),
+                browse_id: Some("".to_string()),
+                ..Default::default()
+            },
+            MediaCardItem {
+                kind: "artist".to_string(),
+                title: "ed sheeran".to_string(),
+                browse_id: Some("UClmXPfaYhXOYsNn_QUyheWQ".to_string()),
+                ..Default::default()
+            },
+        ];
+        assert_eq!(
+            pick_best_artist_browse_id("Ed Sheeran", &list).as_deref(),
+            Some("UClmXPfaYhXOYsNn_QUyheWQ")
+        );
+        assert_eq!(
+            pick_best_artist_browse_id("Other Artist", &list).as_deref(),
+            Some("UCtribute")
+        );
+        assert_eq!(pick_best_artist_browse_id("Ed Sheeran", &[]), None);
+    }
+}
+
+pub(crate) fn pick_best_artist_browse_id(
+    target_name: &str,
+    artists: &[MediaCardItem],
+) -> Option<String> {
+    let norm = target_name.trim();
+    let candidates: Vec<&MediaCardItem> = artists
+        .iter()
+        .filter(|a| a.browse_id.as_deref().is_some_and(|id| !id.trim().is_empty()))
+        .collect();
+    if candidates.is_empty() {
+        return None;
+    }
+    let chosen = candidates
+        .iter()
+        .find(|a| a.title.trim().eq_ignore_ascii_case(norm))
+        .unwrap_or(&candidates[0]);
+    chosen.browse_id.clone()
 }
