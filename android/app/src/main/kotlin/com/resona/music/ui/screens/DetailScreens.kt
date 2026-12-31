@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
@@ -44,6 +45,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -297,19 +299,30 @@ fun AlbumScreen(
             return@LazyColumn
         }
         val data = album ?: return@LazyColumn
+        val releaseType = data.releaseTypeLabel()
+        val isSingle = data.isSingleTrack()
+        val metaLine = buildList {
+            data.year?.takeIf { it.isNotBlank() }?.let { add(it) }
+            if (!isSingle && data.tracks.isNotEmpty()) {
+                add("${data.tracks.size} songs")
+            }
+            data.duration?.takeIf { it.isNotBlank() }?.let { add(it) }
+        }.joinToString(" · ")
+
         item(key = "alb-hdr") {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
+                    .clip(RoundedCornerShape(24.dp))
                     .background(
                         Brush.verticalGradient(
                             listOf(palette.accent.copy(alpha = 0.24f), palette.cardBg),
                         ),
                     )
-                    .padding(18.dp),
+                    .border(0.8.dp, palette.subtleBorder, RoundedCornerShape(24.dp))
+                    .padding(horizontal = 18.dp, vertical = 20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 ResonaArtwork(
                     url = data.thumbnailUrl,
@@ -317,49 +330,127 @@ fun AlbumScreen(
                     cornerRadius = 20.dp,
                     networkMonitor = networkMonitor,
                     targetSizePx = 600,
-                    modifier = Modifier.size(204.dp),
+                    modifier = Modifier.size(214.dp),
                 )
-                Text(data.title, color = palette.textPrimary, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
-                val artId = data.artists.firstOrNull()?.id
-                Text(
-                    text = data.artistLine() + (data.year?.let { " · $it" } ?: ""),
-                    color = palette.textMuted,
-                    fontSize = 13.5.sp,
-                    modifier = if (!artId.isNullOrBlank()) Modifier.clickable { onOpenArtist(artId) } else Modifier,
-                )
+
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (data.tracks.isNotEmpty()) {
-                        FrostedPillButton("Play", leadingIcon = Icons.Rounded.PlayArrow, primary = true, modifier = Modifier.weight(1f)) {
-                            onPlayTrack(data.tracks.first(), data.tracks)
-                        }
-                        FrostedPillButton("Shuffle", leadingIcon = Icons.Rounded.Shuffle, modifier = Modifier.weight(1f)) {
-                            val sh = data.tracks.shuffled()
-                            onPlayTrack(sh.first(), sh)
+                    if (!isSingle) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(palette.accent.copy(alpha = 0.22f))
+                                .border(0.8.dp, palette.accent.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                                .padding(horizontal = 10.dp, vertical = 3.dp),
+                        ) {
+                            Text(
+                                text = releaseType.uppercase(),
+                                color = palette.textPrimary,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 0.8.sp,
+                            )
                         }
                     }
-                    FrostedPillButton(
-                        text = if (isSaved) "Saved" else "Save",
-                        leadingIcon = if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                        onClick = { onToggleSave(data) },
-                    )
+                    if (metaLine.isNotBlank()) {
+                        Text(
+                            text = metaLine,
+                            color = palette.textMuted,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
                 }
-                if (data.tracks.isNotEmpty()) {
-                    FrostedPillButton(
-                        text = "Download Album",
-                        leadingIcon = Icons.Rounded.Download,
-                        onClick = { onDownloadAlbum(data) },
+
+                Text(
+                    text = data.title,
+                    color = palette.textPrimary,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+
+                if (isSingle) {
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                    )
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (data.tracks.isNotEmpty()) {
+                            FrostedPillButton(
+                                text = "Play",
+                                leadingIcon = Icons.Rounded.PlayArrow,
+                                primary = true,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                onPlayTrack(data.tracks.first(), data.tracks)
+                            }
+                        }
+                        FrostedPillButton(
+                            text = if (isSaved) "Saved" else "Save",
+                            leadingIcon = if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                            compact = true,
+                            onClick = { onToggleSave(data) },
+                        )
+                        if (data.tracks.isNotEmpty()) {
+                            FrostedPillButton(
+                                text = "Download",
+                                leadingIcon = Icons.Rounded.Download,
+                                compact = true,
+                                onClick = { onDownloadAlbum(data) },
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (data.tracks.isNotEmpty()) {
+                            FrostedPillButton("Play", leadingIcon = Icons.Rounded.PlayArrow, primary = true, modifier = Modifier.weight(1f)) {
+                                onPlayTrack(data.tracks.first(), data.tracks)
+                            }
+                            FrostedPillButton("Shuffle", leadingIcon = Icons.Rounded.Shuffle, modifier = Modifier.weight(1f)) {
+                                val sh = data.tracks.shuffled()
+                                onPlayTrack(sh.first(), sh)
+                            }
+                        }
+                        FrostedPillButton(
+                            text = if (isSaved) "Saved" else "Save",
+                            leadingIcon = if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                            onClick = { onToggleSave(data) },
+                        )
+                    }
+                    if (data.tracks.isNotEmpty()) {
+                        FrostedPillButton(
+                            text = data.downloadButtonLabel(),
+                            leadingIcon = Icons.Rounded.Download,
+                            onClick = { onDownloadAlbum(data) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
+            }
+        }
+        if (data.tracks.isNotEmpty()) {
+            item(key = "alb-tracks-hdr") {
+                Text(
+                    text = if (isSingle) "Track" else "Tracks · ${data.tracks.size}",
+                    color = palette.textMuted,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.4.sp,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
             }
         }
         itemsIndexed(data.tracks, key = { i, t -> "abt_${i}_${t.videoId}" }) { idx, track ->
             TrackRowItem(
                 track = track,
-                indexNumber = idx + 1,
+                indexNumber = if (isSingle) null else idx + 1,
                 isActive = track.videoId == activeVideoId,
                 isBuffering = isBuffering,
                 networkMonitor = networkMonitor,

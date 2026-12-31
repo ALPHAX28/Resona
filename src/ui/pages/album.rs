@@ -59,6 +59,16 @@ pub fn render(
     let tracks_shuffle = album.tracks.clone();
     let is_saved = app.is_album_saved(&album.browse_id);
     let album_for_save = album.clone();
+    let total_tracks = album.track_count.unwrap_or(album.tracks.len() as u32);
+    let is_single = album.tracks.len() == 1 || (album.tracks.is_empty() && total_tracks == 1);
+    let release_label = album_release_label(album.album_type.as_deref(), is_single);
+    let dl_label = album_download_label(&release_label, is_single);
+    let artist_count = album.artists.len();
+    let song_count_text = if total_tracks == 1 {
+        "1 song".to_string()
+    } else {
+        format!("{total_tracks} songs")
+    };
 
     let hero = detail_hero_shell(
         album.thumbnail_url.as_deref(),
@@ -93,10 +103,9 @@ pub fn render(
                         h_flex()
                             .gap_2()
                             .items_center()
-                            .child(pill_badge(
-                                album.album_type.clone().unwrap_or_else(|| "Album".into()),
-                                palette,
-                            ))
+                            .when(!is_single, |this| {
+                                this.child(pill_badge(release_label.clone(), palette))
+                            })
                             .when_some(album.year.clone(), |this, yr| {
                                 this.child(pill_badge(yr, palette))
                             }),
@@ -109,9 +118,14 @@ pub fn render(
                             .text_color(palette.text_primary)
                             .child(album.title.clone()),
                     )
-                    .child(h_flex().gap_2p5().flex_wrap().items_center().children(
+                    .child(h_flex().gap_1p5().flex_wrap().items_center().children(
                         album.artists.iter().enumerate().map(|(ix, a)| {
                             let aid = a.id.clone();
+                            let label = if ix + 1 < artist_count {
+                                format!("{},", a.name)
+                            } else {
+                                a.name.clone()
+                            };
                             div()
                                 .id(("alb-artist", ix))
                                 .text_size(px(15.5))
@@ -126,7 +140,7 @@ pub fn render(
                                             }
                                         }))
                                 })
-                                .child(a.name.clone())
+                                .child(label)
                         }),
                     ))
                     .child(
@@ -134,8 +148,7 @@ pub fn render(
                             .text_size(px(13.5))
                             .text_color(palette.text_muted)
                             .child(format!(
-                                "{} songs{}",
-                                album.track_count.unwrap_or(album.tracks.len() as u32),
+                                "{song_count_text}{}",
                                 album
                                     .duration
                                     .as_deref()
@@ -168,15 +181,17 @@ pub fn render(
                                         }
                                     })),
                             )
-                            .child(
-                                glass_cta_pill("alb-shuffle", AppIcon::Shuffle, "Shuffle", false, palette)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        if let Some(first) = tracks_shuffle.last().cloned() {
-                                            this.shuffle = true;
-                                            this.play_track(first, Some(tracks_shuffle.clone()), false, cx);
-                                        }
-                                    })),
-                            )
+                            .when(!is_single, |this| {
+                                this.child(
+                                    glass_cta_pill("alb-shuffle", AppIcon::Shuffle, "Shuffle", false, palette)
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            if let Some(first) = tracks_shuffle.last().cloned() {
+                                                this.shuffle = true;
+                                                this.play_track(first, Some(tracks_shuffle.clone()), false, cx);
+                                            }
+                                        })),
+                                )
+                            })
                             .child(
                                 glass_cta_pill(
                                     "alb-save",
@@ -196,7 +211,7 @@ pub fn render(
                                     glass_cta_pill(
                                         "alb-download",
                                         AppIcon::ArrowDown,
-                                        "Download Album",
+                                        dl_label,
                                         false,
                                         palette,
                                     )
@@ -216,7 +231,7 @@ pub fn render(
         .min_w_0()
         .gap_1()
         .children(album.tracks.iter().enumerate().map(|(ix, tr)| {
-            track_row("alb-t", ix, tr.clone(), ctx.clone(), true, show_album_col, palette, app, cx)
+            track_row("alb-t", ix, tr.clone(), ctx.clone(), !is_single, show_album_col, palette, app, cx)
         }));
 
     let mut body = v_flex().w_full().min_w_0().px_8().gap_6().child(tracklist);
@@ -263,4 +278,42 @@ pub fn render(
                     .child(body),
             ),
     )
+}
+
+pub(crate) fn album_release_label(raw_type: Option<&str>, is_single: bool) -> String {
+    let trimmed = raw_type.map(str::trim).unwrap_or("");
+    if !trimmed.is_empty() {
+        return trimmed.to_string();
+    }
+    if is_single {
+        "Single".to_string()
+    } else {
+        "Album".to_string()
+    }
+}
+
+pub(crate) fn album_download_label(release_label: &str, is_single: bool) -> &'static str {
+    if is_single {
+        "Download"
+    } else if release_label.eq_ignore_ascii_case("EP") {
+        "Download EP"
+    } else {
+        "Download Album"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{album_download_label, album_release_label};
+
+    #[test]
+    fn release_and_download_labels_adapt_to_type() {
+        assert_eq!(album_release_label(None, true), "Single");
+        assert_eq!(album_release_label(Some("EP"), false), "EP");
+        assert_eq!(album_release_label(None, false), "Album");
+        assert_eq!(album_download_label("Single", true), "Download");
+        assert_eq!(album_download_label("Album", true), "Download");
+        assert_eq!(album_download_label("EP", false), "Download EP");
+        assert_eq!(album_download_label("Album", false), "Download Album");
+    }
 }

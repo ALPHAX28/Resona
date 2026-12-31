@@ -815,7 +815,7 @@ class ResonaViewModel(application: Application) : AndroidViewModel(application) 
     fun downloadAlbum(album: AlbumDetailData) {
         if (album.tracks.isEmpty()) return
         viewModelScope.launch {
-            showToast("Downloading album \"${album.title}\"...")
+            showToast("Downloading \"${album.title}\"...")
             val preferM4a = config.value.audioQuality == AudioQualityPref.BEST_M4A
             val (okCount, failCount) = ResonaDownloads.downloadAlbum(
                 context = appContext,
@@ -824,7 +824,8 @@ class ResonaViewModel(application: Application) : AndroidViewModel(application) 
                 resolveStream = { vid -> api.resolveAudioStream(vid, preferBestM4a = preferM4a) },
             )
             if (failCount == 0) {
-                showToast("Downloaded \"${album.title}\" ($okCount songs)")
+                val unit = if (okCount == 1) "1 song" else "$okCount songs"
+                showToast("Downloaded \"${album.title}\" ($unit)")
             } else {
                 showToast("\"${album.title}\": $okCount saved, $failCount failed")
             }

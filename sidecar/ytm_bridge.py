@@ -875,6 +875,19 @@ def handle_get_album(params: dict[str, Any]) -> dict[str, Any]:
     browse_id = str(params["browse_id"])
     raw = yt.get_album(browse_id)
     album_ref = {"name": str(raw.get("title") or "Album"), "id": browse_id}
+    header_artists = norm_artists(raw.get("artists"))
+
+    def _fill_artists(nt: dict[str, Any]) -> dict[str, Any]:
+        arts = nt.get("artists") or []
+        only_placeholder = not arts or (
+            len(arts) == 1
+            and not arts[0].get("id")
+            and str(arts[0].get("name") or "").strip().lower() in ("", "artist", "unknown artist")
+        )
+        if only_placeholder and header_artists:
+            nt["artists"] = list(header_artists)
+        return nt
+
     tracks = []
     for t in raw.get("tracks") or []:
         if isinstance(t, dict):
@@ -882,14 +895,14 @@ def handle_get_album(params: dict[str, Any]) -> dict[str, Any]:
             if nt:
                 if not nt.get("thumbnail_url"):
                     nt["thumbnail_url"] = best_thumb(raw.get("thumbnails"), 360)
-                tracks.append(nt)
+                tracks.append(_fill_artists(nt))
     audio_pl_id = raw.get("audioPlaylistId")
     expected_count = 0
     try:
         expected_count = int(raw.get("trackCount") or 0)
     except Exception:
         expected_count = 0
-    if audio_pl_id and (len(tracks) < expected_count or len(tracks) <= 10):
+    if audio_pl_id and ((expected_count > len(tracks)) or (expected_count == 0 and 2 <= len(tracks) <= 10)):
         try:
             full_pl = yt.get_playlist(str(audio_pl_id), limit=200)
             seen_vids: set[str] = set()
@@ -901,7 +914,7 @@ def handle_get_album(params: dict[str, Any]) -> dict[str, Any]:
                         seen_vids.add(nt["video_id"])
                         if not nt.get("thumbnail_url"):
                             nt["thumbnail_url"] = best_thumb(raw.get("thumbnails"), 360)
-                        full_tracks.append(nt)
+                        full_tracks.append(_fill_artists(nt))
             if len(full_tracks) > len(tracks):
                 tracks = full_tracks
         except Exception:
@@ -917,7 +930,7 @@ def handle_get_album(params: dict[str, Any]) -> dict[str, Any]:
         "track_count": raw.get("trackCount"),
         "audio_playlist_id": raw.get("audioPlaylistId"),
         "thumbnail_url": best_thumb(raw.get("thumbnails"), 1200),
-        "artists": norm_artists(raw.get("artists")),
+        "artists": header_artists,
         "tracks": tracks,
         "other_versions": other_versions,
         "like_status": raw.get("likeStatus"),

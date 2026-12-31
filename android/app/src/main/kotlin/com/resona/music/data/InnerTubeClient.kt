@@ -20,7 +20,9 @@ import com.resona.music.model.SearchFilter
 import com.resona.music.model.SearchResponseData
 import com.resona.music.model.TrackItem
 import com.resona.music.model.canonicalTrackKey
+import com.resona.music.model.compactReleaseDuration
 import com.resona.music.model.isCleanEditTitle
+import com.resona.music.model.isPlaceholderArtists
 import com.resona.music.model.isSafeHttpsUrl
 import com.resona.music.model.stripPlayStatsText
 import kotlinx.coroutines.Dispatchers
@@ -670,21 +672,32 @@ class InnerTubeClient(context: Context) {
         val root = postMusicJson("browse", webRemixBody { put("browseId", browseId) }, retries = 2) ?: return null
         var title = ""
         var subtitle = ""
+        var secondSubtitle = ""
         var desc: String? = null
         var thumb: String? = null
+        var headerArtists: List<ArtistRef> = emptyList()
         var audioPlaylistId: String? = null
         findAllKeys(root, "musicResponsiveHeaderRenderer") { obj ->
-            title = obj["title"]?.let(::runsText).orEmpty()
-            subtitle = obj["subtitle"]?.let(::runsText).orEmpty()
-            desc = obj["description"]?.let(::runsText)
-            thumb = obj["thumbnail"]?.let(::extractThumbUrl)
+            if (title.isBlank()) title = obj["title"]?.let(::runsText).orEmpty()
+            if (subtitle.isBlank()) subtitle = obj["subtitle"]?.let(::runsText).orEmpty()
+            if (secondSubtitle.isBlank()) secondSubtitle = obj["secondSubtitle"]?.let(::runsText).orEmpty()
+            if (desc.isNullOrBlank()) desc = obj["description"]?.let(::runsText)?.takeIf { it.isNotBlank() }
+            if (thumb.isNullOrBlank()) thumb = obj["thumbnail"]?.let(::extractThumbUrl)
+            if (headerArtists.isEmpty()) {
+                headerArtists = extractArtistsFromRuns(obj["straplineTextOne"])
+                    .ifEmpty { extractArtistsFromRuns(obj["subtitle"]) }
+            }
         }
-        if (title.isBlank()) {
+        if (title.isBlank() || headerArtists.isEmpty()) {
             findAllKeys(root, "musicDetailHeaderRenderer") { obj ->
-                title = obj["title"]?.let(::runsText).orEmpty()
-                subtitle = obj["subtitle"]?.let(::runsText).orEmpty()
-                desc = obj["description"]?.let(::runsText)
-                thumb = obj["thumbnail"]?.let(::extractThumbUrl)
+                if (title.isBlank()) title = obj["title"]?.let(::runsText).orEmpty()
+                if (subtitle.isBlank()) subtitle = obj["subtitle"]?.let(::runsText).orEmpty()
+                if (secondSubtitle.isBlank()) secondSubtitle = obj["secondSubtitle"]?.let(::runsText).orEmpty()
+                if (desc.isNullOrBlank()) desc = obj["description"]?.let(::runsText)?.takeIf { it.isNotBlank() }
+                if (thumb.isNullOrBlank()) thumb = obj["thumbnail"]?.let(::extractThumbUrl)
+                if (headerArtists.isEmpty()) {
+                    headerArtists = extractArtistsFromRuns(obj["subtitle"])
+                }
             }
         }
         findAllKeys(root, "watchEndpoint") { obj ->
@@ -693,43 +706,79 @@ class InnerTubeClient(context: Context) {
                 if (!pid.isNullOrBlank() && pid.startsWith("OLAK")) audioPlaylistId = pid
             }
         }
+        fun normalizeAlbumTrack(t: TrackItem): TrackItem {
+            val resolvedArtists = if (isPlaceholderArtists(t.artists) && headerArtists.isNotEmpty()) {
+                headerArtists
+            } else {
+                t.artists
+            }
+            return t.copy(
+                artists = resolvedArtists,
+                thumbnailUrl = t.thumbnailUrl ?: thumb,
+                album = t.album ?: AlbumRef(name = title, id = browseId),
+            )
+        }
         val tracks = mutableListOf<TrackItem>()
         findAllKeys(root, "musicResponsiveListItemRenderer") { obj ->
             (parseResponsiveListItem(obj) as? ParsedSearchItem.Track)?.track?.let { t ->
                 if (tracks.none { it.videoId == t.videoId }) {
-                    tracks += t.copy(
-                        thumbnailUrl = t.thumbnailUrl ?: thumb,
-                        album = t.album ?: AlbumRef(name = title, id = browseId),
-                    )
+                    tracks += normalizeAlbumTrack(t)
                 }
             }
         }
-        // Fetch complete album playlist if browse response truncated tracks
-        val expectedCount = Regex("(\\d+)\\s+songs?").find(root.toString())?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
-        if (audioPlaylistId != null && (tracks.size < expectedCount || tracks.size <= 10)) {
-            val fullPl = fetchPlaylist(audioPlaylistId)
+        val expectedFromSecSub = Regex("""(\d+)\s+songs?""", RegexOption.IGNORE_CASE)
+            .find(secondSubtitle)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        val expectedCount = expectedFromSecSub
+            ?: Regex("""(\d+)\s+songs?""", RegexOption.IGNORE_CASE)
+                .find(root.toString())?.groupValues?.getOrNull(1)?.toIntOrNull()
+            ?: 0
+        // Fetch complete album playlist only if browse response truncated tracks
+        val needsFullFetch = audioPlaylistId != null && (
+            (expectedCount > tracks.size) || (expectedCount == 0 && tracks.size in 2..10)
+            )
+        if (needsFullFetch) {
+            val plId = audioPlaylistId ?: ""
+            val existingById = tracks.associateBy { it.videoId }
+            val fullPl = fetchPlaylist(plId)
             if (fullPl != null && fullPl.tracks.size > tracks.size) {
                 tracks.clear()
                 fullPl.tracks.forEach { t ->
                     if (tracks.none { it.videoId == t.videoId }) {
-                        tracks += t.copy(
-                            thumbnailUrl = t.thumbnailUrl ?: thumb,
-                            album = t.album ?: AlbumRef(name = title, id = browseId),
+                        val prev = existingById[t.videoId]
+                        tracks += normalizeAlbumTrack(
+                            t.copy(
+                                duration = t.duration ?: prev?.duration,
+                                durationSeconds = t.durationSeconds ?: prev?.durationSeconds,
+                            ),
                         )
                     }
                 }
             }
         }
-        val yearMatch = Regex("(19|20)\\d{2}").find(subtitle)?.value
+        val cleanSub = stripPlayStatsText(subtitle)
+        val yearMatch = Regex("""\b(19|20)\d{2}\b""").find(cleanSub)?.value
+        val albumType = cleanSub.split('•', '·')
+            .map { it.trim() }
+            .firstOrNull { seg ->
+                seg.equals("Single", true) || seg.equals("EP", true) || seg.equals("Album", true)
+            }
+            ?.let { if (it.equals("EP", true)) "EP" else it.replaceFirstChar { ch -> ch.uppercase() } }
+            ?: if (tracks.size == 1) "Single" else "Album"
+        val cleanSecond = stripPlayStatsText(secondSubtitle)
+        val compactDur = compactReleaseDuration(cleanSecond)
+            ?: tracks.singleOrNull()?.duration?.takeIf { it.isNotBlank() }
         return AlbumDetailData(
             browseId = browseId,
             title = title.ifBlank { "Album" },
-            subtitle = stripPlayStatsText(subtitle),
+            subtitle = cleanSub,
+            albumType = albumType,
             description = desc,
             year = yearMatch,
-            trackCount = tracks.size,
+            trackCount = tracks.size.coerceAtLeast(expectedCount),
+            duration = compactDur,
             thumbnailUrl = thumb,
             audioPlaylistId = audioPlaylistId,
+            artists = headerArtists,
             tracks = tracks,
         )
     }
@@ -837,7 +886,10 @@ class InnerTubeClient(context: Context) {
 
         val albums = (extraAlbumsDef?.await().orEmpty().flatMap { it.items } + inlineAlbums + allCards.filter {
             it.kind == "album" && inlineSingles.none { s -> (s.browseId ?: s.id) == (it.browseId ?: it.id) }
-        }).filter { it.kind == "album" }.distinctBy { it.browseId ?: it.id }
+        }).filter { it.kind == "album" }.distinctBy { it.browseId ?: it.id }.map { card ->
+            val sub = card.subtitle.trim()
+            if (sub.matches(Regex("""(19|20)\d{2}"""))) card.copy(subtitle = "Album · $sub") else card
+        }
 
         val singles = (extraSinglesDef?.await().orEmpty().flatMap { it.items } + inlineSingles)
             .filter { it.kind == "album" || it.kind == "playlist" }
@@ -1606,7 +1658,13 @@ class InnerTubeClient(context: Context) {
 
         if (!vid.isNullOrBlank()) {
             val parts = sub.split('•', '·').map { it.trim() }.filter { it.isNotEmpty() }
-            val durationTxt = parts.lastOrNull { it.matches(Regex("\\d+:\\d+(?::\\d+)?")) }
+            val fixedDurationTxt = obj["fixedColumns"]?.jsonArray
+                ?.firstOrNull()?.jsonObject
+                ?.get("musicResponsiveListItemFixedColumnRenderer")?.jsonObject
+                ?.get("text")?.let(::runsText)?.trim()
+                ?.takeIf { it.matches(Regex("""\d+:\d+(?::\d+)?""")) }
+            val durationTxt = parts.lastOrNull { it.matches(Regex("""\d+:\d+(?::\d+)?""")) }
+                ?: fixedDurationTxt
             val parsedArtists = extractArtistsFromRuns(col1)
             val fallbackArtist = parts.firstOrNull { seg ->
                 !seg.equals("Song", true) &&

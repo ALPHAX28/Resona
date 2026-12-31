@@ -165,6 +165,7 @@ data class AlbumDetailData(
     val browseId: String = "",
     val title: String = "",
     val subtitle: String = "",
+    val albumType: String? = null,
     val description: String? = null,
     val year: String? = null,
     val trackCount: Int = 0,
@@ -177,6 +178,49 @@ data class AlbumDetailData(
     fun artistLine(): String =
         if (artists.isEmpty()) subtitle.ifBlank { "Artist" }
         else artists.joinToString(", ") { it.name }
+
+    fun releaseTypeLabel(): String {
+        val explicit = albumType?.trim().orEmpty()
+        if (explicit.isNotEmpty()) return explicit
+        val fromSub = subtitle.split('•', '·')
+            .map { it.trim() }
+            .firstOrNull { seg ->
+                seg.equals("Single", true) || seg.equals("EP", true) || seg.equals("Album", true)
+            }
+        if (fromSub != null) return if (fromSub.equals("EP", true)) "EP" else fromSub.replaceFirstChar { it.uppercase() }
+        return if (tracks.size == 1 || trackCount == 1) "Single" else "Album"
+    }
+
+    fun isSingleTrack(): Boolean = tracks.size == 1 || (tracks.isEmpty() && trackCount == 1)
+
+    fun downloadButtonLabel(): String = when {
+        isSingleTrack() -> "Download"
+        releaseTypeLabel().equals("EP", ignoreCase = true) -> "Download EP"
+        else -> "Download Album"
+    }
+}
+
+fun isPlaceholderArtists(artists: List<ArtistRef>): Boolean =
+    artists.isEmpty() || (
+        artists.size == 1 &&
+            artists[0].id.isNullOrBlank() &&
+            (artists[0].name.isBlank() || artists[0].name.equals("Artist", ignoreCase = true) || artists[0].name.equals("Unknown Artist", ignoreCase = true))
+        )
+
+fun compactReleaseDuration(raw: String?): String? {
+    val src = raw?.trim().orEmpty()
+    if (src.isEmpty()) return null
+    val h = Regex("""(\d+)\s*hours?""", RegexOption.IGNORE_CASE).find(src)?.groupValues?.getOrNull(1)?.toIntOrNull()
+    val m = Regex("""(\d+)\s*minutes?""", RegexOption.IGNORE_CASE).find(src)?.groupValues?.getOrNull(1)?.toIntOrNull()
+    val s = Regex("""(\d+)\s*seconds?""", RegexOption.IGNORE_CASE).find(src)?.groupValues?.getOrNull(1)?.toIntOrNull()
+    if (h != null || m != null || s != null) {
+        return buildList {
+            if (h != null && h > 0) add("${h}h")
+            if (m != null && m > 0) add("${m}m")
+            if ((h == null || h == 0) && s != null && s > 0) add("${s}s")
+        }.joinToString(" ").ifBlank { null }
+    }
+    return src.takeIf { it.matches(Regex("""\d+:\d+(?::\d+)?""")) }
 }
 
 @Serializable

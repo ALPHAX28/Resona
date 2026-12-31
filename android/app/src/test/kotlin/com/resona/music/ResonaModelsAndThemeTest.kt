@@ -5,6 +5,7 @@ import com.resona.music.data.migrateLegacyProfile
 import com.resona.music.data.sortIpv6First
 import kotlinx.serialization.json.Json
 import java.net.InetAddress
+import com.resona.music.model.AlbumDetailData
 import com.resona.music.model.AppConfig
 import com.resona.music.model.ArtistRef
 import com.resona.music.model.BackdropStyle
@@ -17,7 +18,9 @@ import com.resona.music.model.RepeatMode
 import com.resona.music.model.TrackItem
 import com.resona.music.model.formatDurationMs
 import com.resona.music.model.canonicalTrackKey
+import com.resona.music.model.compactReleaseDuration
 import com.resona.music.model.isCleanEditTitle
+import com.resona.music.model.isPlaceholderArtists
 import com.resona.music.model.isSafeHttpsUrl
 import com.resona.music.model.isValidVideoId
 import com.resona.music.model.stripPlayStatsText
@@ -162,5 +165,31 @@ class ResonaModelsAndThemeTest {
         assertEquals("UClmXPfaYhXOYsNn_QUyheWQ", resolveBestArtistChannelId("Ed Sheeran", candidates))
         assertEquals("UCtribute", resolveBestArtistChannelId("Unknown Name", candidates))
         assertEquals(null, resolveBestArtistChannelId("Ed Sheeran", listOf(MediaCardItem(kind = "artist", title = "Ed Sheeran", browseId = null))))
+    }
+
+    @Test
+    fun albumReleaseTypeDurationAndPlaceholderArtistHelpersWork() {
+        assertTrue(isPlaceholderArtists(emptyList()))
+        assertTrue(isPlaceholderArtists(listOf(ArtistRef(name = "Artist"))))
+        assertFalse(isPlaceholderArtists(listOf(ArtistRef(name = "Arijit Singh", id = "UC123"))))
+
+        assertEquals("4m 38s", compactReleaseDuration("4 minutes, 38 seconds"))
+        assertEquals("1h 12m", compactReleaseDuration("1 hour, 12 minutes, 4 seconds"))
+        assertEquals("34:32", compactReleaseDuration("34:32"))
+        assertEquals(null, compactReleaseDuration(""))
+
+        val single = AlbumDetailData(title = "Mangal Rang", subtitle = "Single · 2026", trackCount = 1, tracks = listOf(TrackItem(videoId = "v1", title = "Mangal Rang")))
+        assertEquals("Single", single.releaseTypeLabel())
+        assertTrue(single.isSingleTrack())
+        assertEquals("Download", single.downloadButtonLabel())
+
+        val ep = AlbumDetailData(title = "Mini EP", albumType = "EP", trackCount = 4)
+        assertEquals("EP", ep.releaseTypeLabel())
+        assertFalse(ep.isSingleTrack())
+        assertEquals("Download EP", ep.downloadButtonLabel())
+
+        val album = AlbumDetailData(title = "Full Album", trackCount = 12)
+        assertEquals("Album", album.releaseTypeLabel())
+        assertEquals("Download Album", album.downloadButtonLabel())
     }
 }
