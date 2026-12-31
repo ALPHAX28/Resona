@@ -810,16 +810,39 @@ fun MediaGridCard(
             .scale(scale)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
     ) {
-        ResonaArtwork(
-            url = card.thumbnailUrl,
-            contentDescription = card.title,
-            cornerRadius = 14.dp,
-            circle = circleArt,
-            networkMonitor = networkMonitor,
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f),
-        )
+        ) {
+            ResonaArtwork(
+                url = card.thumbnailUrl,
+                contentDescription = card.title,
+                cornerRadius = 14.dp,
+                circle = circleArt,
+                networkMonitor = networkMonitor,
+                modifier = Modifier.fillMaxSize(),
+            )
+            if (com.resona.music.model.isSingleReleaseCard(card)) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(7.dp)
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.68f))
+                        .border(0.8.dp, Color.White.copy(alpha = 0.25f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = "Play single",
+                        tint = Color.White,
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
+            }
+        }
         Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = card.title,

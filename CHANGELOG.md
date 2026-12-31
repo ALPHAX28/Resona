@@ -25,6 +25,7 @@ All notable changes to **Resona Desktop** and **Resona Android** are documented 
 - **Strict Branch Guardrail:** Updated `AGENTS.md` and `CONTRIBUTING.md` so day-to-day pushes go strictly to `dev` and never merge to `main` unless explicitly requested.
 
 ### Changed
+- **Direct Playback for Single Releases (Android & Desktop):** Tapping any `Single` card (or any 1-track release such as a single mashup) now resolves and plays the song directly with an auto-generated radio queue instead of opening a 1-song album page; multi-track EPs and Albums still open their full release pages. Android `Single` cards also display a subtle corner play badge.
 - **In-Place Artist Switching in Song Details:** Tapping co-artist pills inside the Song **Details** sheet/modal updates the `About Artist` preview inline; tapping **Profile** opens that artist's full page.
 - **Smarter Recommendation Engine:** Upgraded ranking with seed artist/co-artist affinity, shared album bonus, title keyword overlap, official-music priority, explicit filtering, and stronger artist diversity spacing.
 - **Unified Listening History & Copy Cleanup:** Unified `Listening History` and `Library → Recently Played`, capped recent searches at `6`, removed the broken `System Audio Panel` button from the Android Equalizer sheet, removed the `Persistent Slow-Network Retry` toggle (always enabled), shortened `"Reconnecting stream & artwork..."` to `"Reconnecting"`, removed codec label `(M4A/AAC)` from `Best Audio`, and removed vague parenthetical copy app-wide.

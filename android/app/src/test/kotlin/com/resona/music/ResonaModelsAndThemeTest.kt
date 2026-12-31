@@ -22,6 +22,7 @@ import com.resona.music.model.compactReleaseDuration
 import com.resona.music.model.isCleanEditTitle
 import com.resona.music.model.isPlaceholderArtists
 import com.resona.music.model.isSafeHttpsUrl
+import com.resona.music.model.isSingleReleaseCard
 import com.resona.music.model.isValidVideoId
 import com.resona.music.model.stripPlayStatsText
 import com.resona.music.player.isAllowedUpdateUrl
@@ -191,5 +192,10 @@ class ResonaModelsAndThemeTest {
         val album = AlbumDetailData(title = "Full Album", trackCount = 12)
         assertEquals("Album", album.releaseTypeLabel())
         assertEquals("Download Album", album.downloadButtonLabel())
+
+        assertTrue(isSingleReleaseCard(MediaCardItem(kind = "album", browseId = "MPREb_1", subtitle = "Single · 2026")))
+        assertFalse(isSingleReleaseCard(MediaCardItem(kind = "album", browseId = "MPREb_2", subtitle = "EP · 2026")))
+        assertFalse(isSingleReleaseCard(MediaCardItem(kind = "album", browseId = "MPREb_3", subtitle = "Album · 2026")))
+        assertFalse(isSingleReleaseCard(MediaCardItem(kind = "song", subtitle = "Single · 2026")))
     }
 }

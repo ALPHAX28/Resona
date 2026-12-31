@@ -185,6 +185,21 @@ pub struct MediaCardItem {
     pub trend: Option<String>,
 }
 
+/// True when a catalog card represents a single release (e.g. `Single · 2026`).
+pub fn is_single_release_card(card: &MediaCardItem) -> bool {
+    let is_album_like = card.kind.eq_ignore_ascii_case("album")
+        || card
+            .browse_id
+            .as_deref()
+            .is_some_and(|b| b.starts_with("MPRE"));
+    if !is_album_like {
+        return false;
+    }
+    card.subtitle
+        .split(['•', '·'])
+        .any(|seg| seg.trim().eq_ignore_ascii_case("Single"))
+}
+
 /// Home / Explore / Artist horizontal carousel or grid shelf.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct CatalogShelf {
@@ -588,5 +603,38 @@ mod tests {
         // Outro gap after final line: stays anchored on line 1
         assert_eq!(timed.active_line_index(6000), None);
         assert_eq!(timed.scroll_line_index(6000), Some(1));
+    }
+
+    #[test]
+    fn single_release_card_detection_distinguishes_singles_from_eps_and_albums() {
+        use super::{MediaCardItem, is_single_release_card};
+
+        let single = MediaCardItem {
+            kind: "album".into(),
+            browse_id: Some("MPREb_single".into()),
+            subtitle: "Single · 2026".into(),
+            ..Default::default()
+        };
+        let ep = MediaCardItem {
+            kind: "album".into(),
+            browse_id: Some("MPREb_ep".into()),
+            subtitle: "EP · 2026".into(),
+            ..Default::default()
+        };
+        let album = MediaCardItem {
+            kind: "album".into(),
+            browse_id: Some("MPREb_album".into()),
+            subtitle: "Album · 2026".into(),
+            ..Default::default()
+        };
+        let song = MediaCardItem {
+            kind: "song".into(),
+            subtitle: "Single · 2026".into(),
+            ..Default::default()
+        };
+        assert!(is_single_release_card(&single));
+        assert!(!is_single_release_card(&ep));
+        assert!(!is_single_release_card(&album));
+        assert!(!is_single_release_card(&song));
     }
 }

@@ -1399,7 +1399,36 @@ impl PulseMusicApp {
                 .unwrap_or(&card.id)
                 .clone();
             if !id.is_empty() {
-                self.navigate(Route::Album(id), window, cx);
+                if crate::models::catalog::is_single_release_card(card) {
+                    let sidecar = self.sidecar.clone();
+                    cx.spawn(async move |this, cx| {
+                        let res = sidecar
+                            .call::<AlbumDetailData>("get_album", json!({ "browse_id": id }))
+                            .await;
+                        let _ = this.update(cx, |app, cx| match res {
+                            Ok(data) if data.tracks.len() == 1 => {
+                                let track = data.tracks[0].clone();
+                                app.play_track(track, None, true, cx);
+                            }
+                            Ok(data) if data.tracks.len() > 1 => {
+                                app.history_back.push(app.route.clone());
+                                app.history_forward.clear();
+                                app.route = Route::Album(id.clone());
+                                app.route_transition = RouteTransition::Fade;
+                                app.route_epoch = app.route_epoch.wrapping_add(1);
+                                app.album_detail = Some(data);
+                                app.album_loading = false;
+                                cx.notify();
+                            }
+                            _ => {
+                                cx.notify();
+                            }
+                        });
+                    })
+                    .detach();
+                } else {
+                    self.navigate(Route::Album(id), window, cx);
+                }
                 return;
             }
         }
@@ -1700,6 +1729,14 @@ impl PulseMusicApp {
     }
 
     pub fn load_album(&mut self, browse_id: String, cx: &mut Context<Self>) {
+        if self
+            .album_detail
+            .as_ref()
+            .is_some_and(|a| a.browse_id == browse_id && !a.tracks.is_empty())
+        {
+            self.album_loading = false;
+            return;
+        }
         if self.album_detail.as_ref().is_some_and(|a| a.browse_id != browse_id) {
             self.album_detail = None;
         }
@@ -1712,6 +1749,15 @@ impl PulseMusicApp {
             let _ = this.update(cx, |app, cx| {
                 app.album_loading = false;
                 if let Ok(data) = res {
+                    if data.tracks.len() == 1 && app.route == Route::Album(browse_id.clone()) {
+                        if let Some(prev) = app.history_back.pop() {
+                            app.route = prev;
+                        }
+                        let track = data.tracks[0].clone();
+                        app.play_track(track, None, true, cx);
+                        cx.notify();
+                        return;
+                    }
                     app.album_detail = Some(data);
                 }
                 cx.notify();

@@ -113,6 +113,14 @@ data class MediaCardItem(
     val trend: String? = null,
 )
 
+fun isSingleReleaseCard(card: MediaCardItem): Boolean {
+    val isAlbumLike = card.kind.equals("album", ignoreCase = true) ||
+        card.browseId?.startsWith("MPRE", ignoreCase = true) == true
+    if (!isAlbumLike) return false
+    return card.subtitle.split('•', '·')
+        .any { it.trim().equals("Single", ignoreCase = true) }
+}
+
 @Serializable
 data class CatalogShelf(
     val title: String = "",

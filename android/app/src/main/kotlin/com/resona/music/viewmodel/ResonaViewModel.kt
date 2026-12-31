@@ -478,10 +478,28 @@ class ResonaViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun loadAlbum(browseId: String) {
+        val preloaded = _albumDetail.value
+        if (preloaded != null && preloaded.browseId == browseId && preloaded.tracks.isNotEmpty()) {
+            _detailLoading.value = false
+            return
+        }
         viewModelScope.launch {
             _detailLoading.value = true
             _albumDetail.value = null
-            _albumDetail.value = api.fetchAlbum(browseId)
+            val fetched = api.fetchAlbum(browseId)
+            if (
+                fetched != null &&
+                fetched.tracks.size == 1 &&
+                _routeStack.value.lastOrNull() == ResonaScreenRoute.Album(browseId)
+            ) {
+                _detailLoading.value = false
+                if (_routeStack.value.size > 1) {
+                    _routeStack.value = _routeStack.value.dropLast(1)
+                }
+                playTrack(fetched.tracks.first(), null)
+                return@launch
+            }
+            _albumDetail.value = fetched
             _detailLoading.value = false
         }
     }
@@ -600,7 +618,42 @@ class ResonaViewModel(application: Application) : AndroidViewModel(application) 
     fun openCard(card: MediaCardItem) {
         when (card.kind) {
             "artist" -> (card.browseId ?: card.id).takeIf { it.isNotBlank() }?.let { navigate(ResonaScreenRoute.Artist(it)) }
-            "album" -> (card.browseId ?: card.id).takeIf { it.isNotBlank() }?.let { navigate(ResonaScreenRoute.Album(it)) }
+            "album" -> {
+                val bid = (card.browseId ?: card.id).takeIf { it.isNotBlank() } ?: return
+                if (com.resona.music.model.isSingleReleaseCard(card)) {
+                    val directVid = card.videoId?.takeIf { it.isNotBlank() }
+                    if (directVid != null) {
+                        playTrack(
+                            TrackItem(
+                                videoId = directVid,
+                                title = card.title,
+                                thumbnailUrl = card.thumbnailUrl,
+                                playlistId = card.playlistId,
+                                resultType = "song",
+                            ),
+                            null,
+                        )
+                        return
+                    }
+                    viewModelScope.launch {
+                        val fetched = api.fetchAlbum(bid)
+                        when {
+                            fetched == null || fetched.tracks.isEmpty() -> {
+                                showToast("Couldn't load \"${card.title}\"")
+                            }
+                            fetched.tracks.size == 1 -> {
+                                playTrack(fetched.tracks.first(), null)
+                            }
+                            else -> {
+                                _albumDetail.value = fetched
+                                navigate(ResonaScreenRoute.Album(bid))
+                            }
+                        }
+                    }
+                } else {
+                    navigate(ResonaScreenRoute.Album(bid))
+                }
+            }
             "playlist" -> (card.playlistId ?: card.browseId ?: card.id).takeIf { it.isNotBlank() }?.let { navigate(ResonaScreenRoute.Playlist(it)) }
             "podcast" -> (card.browseId ?: card.id).takeIf { it.isNotBlank() }?.let { navigate(ResonaScreenRoute.Podcast(it)) }
             else -> {
