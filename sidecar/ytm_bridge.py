@@ -586,6 +586,41 @@ def handle_get_home(params: dict[str, Any]) -> list[dict[str, Any]]:
                     "tracks": tracks,
                 }
             )
+    if len(shelves) < 11:
+        existing_titles = {s["title"].lower() for s in shelves}
+        curated = [
+            ("Cozy Acoustic", "acoustic unplugged playlist", "playlists"),
+            ("Bollywood Essentials", "top bollywood hits", "albums"),
+            ("Late Night Chill", "late night lofi chill", "playlists"),
+            ("Workout Energy", "workout gym hits", "playlists"),
+            ("Throwback Classics", "90s 2000s retro hits", "albums"),
+            ("Popular Artists", "top global music artists", "artists"),
+        ]
+        missing = [c for c in curated if c[0].lower() not in existing_titles]
+
+        def _fetch_curated(spec: tuple[str, str, str]) -> dict[str, Any] | None:
+            title, query, flt = spec
+            try:
+                rows = yt.search(query, filter=flt, limit=10) or []
+                cards = [c for r in rows if (c := norm_card(r)) is not None][:10]
+                if len(cards) >= 3:
+                    return {
+                        "title": title,
+                        "browse_id": None,
+                        "params": None,
+                        "items": cards,
+                        "tracks": [],
+                    }
+            except Exception:
+                return None
+            return None
+
+        if missing:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=min(6, len(missing))) as pool:
+                for shelf in pool.map(_fetch_curated, missing):
+                    if shelf and shelf["title"].lower() not in existing_titles:
+                        existing_titles.add(shelf["title"].lower())
+                        shelves.append(shelf)
     return shelves
 
 

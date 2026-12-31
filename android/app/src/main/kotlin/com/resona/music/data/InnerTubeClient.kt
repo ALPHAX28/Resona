@@ -271,6 +271,39 @@ class InnerTubeClient(context: Context) {
                 }
             }
         }
+        // Guarantee a rich, varied editorial Home feed even when unauthenticated YTM returns few shelves
+        if (shelves.size < 11) {
+            val existingTitles = shelves.map { it.title.lowercase() }.toSet()
+            val curatedQueries = listOf(
+                Triple("Cozy Acoustic", "acoustic unplugged playlist", SearchFilter.PLAYLISTS),
+                Triple("Bollywood Essentials", "top bollywood hits", SearchFilter.ALBUMS),
+                Triple("Late Night Chill", "late night lofi chill", SearchFilter.PLAYLISTS),
+                Triple("Workout Energy", "workout gym hits", SearchFilter.PLAYLISTS),
+                Triple("Throwback Classics", "90s 2000s retro hits", SearchFilter.ALBUMS),
+                Triple("Popular Artists", "top indian music artists", SearchFilter.ARTISTS),
+            ).filter { (title, _, _) -> title.lowercase() !in existingTitles }
+
+            val extraDefs = curatedQueries.map { (title, query, filter) ->
+                async {
+                    runCatching {
+                        val res = search(query, filter)
+                        val cards = when (filter) {
+                            SearchFilter.ALBUMS -> res.albums
+                            SearchFilter.ARTISTS -> res.artists
+                            else -> res.playlists
+                        }.take(10)
+                        if (cards.size >= 3) CatalogShelf(title = title, items = cards) else null
+                    }.getOrNull()
+                }
+            }
+            extraDefs.forEach { def ->
+                def.await()?.let { extra ->
+                    if (shelves.none { it.title.equals(extra.title, ignoreCase = true) }) {
+                        shelves += extra
+                    }
+                }
+            }
+        }
         shelves.distinctBy { it.title.lowercase() }
     }
 

@@ -179,13 +179,21 @@ pub fn cover_art(
 
 pub fn explicit_badge(palette: GlassPalette) -> Div {
     div()
-        .px_1p5()
-        .py_0p5()
-        .rounded(px(4.))
-        .bg(palette.pill_bg)
-        .text_size(px(10.))
-        .font_weight(FontWeight::BOLD)
-        .text_color(palette.text_muted)
+        .size(px(14.))
+        .flex_shrink_0()
+        .rounded(px(3.))
+        .bg(palette.text_muted.opacity(if palette.is_dark { 0.80 } else { 0.72 }))
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_size(px(9.))
+        .line_height(px(9.))
+        .font_weight(FontWeight::EXTRA_BOLD)
+        .text_color(if palette.is_dark {
+            hsla(0.62, 0.45, 0.08, 1.0)
+        } else {
+            gpui_kit::white()
+        })
         .child("E")
 }
 
@@ -1646,27 +1654,28 @@ pub fn track_row(
                         .min_w_0()
                         .gap_0p5()
                         .child(
-                            h_flex()
-                                .items_center()
-                                .gap_1p5()
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .truncate()
-                                        .text_size(px(14.))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(palette.text_primary)
-                                        .child(track.title.clone()),
-                                )
-                                .when(track.is_explicit, |this| this.child(explicit_badge(palette))),
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(14.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(palette.text_primary)
+                                .child(track.title.clone()),
                         )
                         .child(if artist_refs.is_empty() {
-                            div()
-                                .truncate()
-                                .text_size(px(12.5))
-                                .text_color(palette.text_muted)
-                                .child(track.artist_line())
+                            h_flex()
+                                .min_w_0()
+                                .items_center()
+                                .gap_1p5()
+                                .when(track.is_explicit, |this| this.child(explicit_badge(palette)))
+                                .child(
+                                    div()
+                                        .min_w_0()
+                                        .truncate()
+                                        .text_size(px(12.5))
+                                        .text_color(palette.text_muted)
+                                        .child(track.artist_line()),
+                                )
                                 .into_any_element()
                         } else {
                             let art_len = artist_refs.len();
@@ -1674,6 +1683,9 @@ pub fn track_row(
                                 .min_w_0()
                                 .overflow_hidden()
                                 .items_center()
+                                .when(track.is_explicit, |this| {
+                                    this.child(div().mr_1p5().child(explicit_badge(palette)))
+                                })
                                 .children(artist_refs.into_iter().enumerate().map(|(a_ix, art)| {
                                     let art_click = art.clone();
                                     let label = if a_ix + 1 < art_len {

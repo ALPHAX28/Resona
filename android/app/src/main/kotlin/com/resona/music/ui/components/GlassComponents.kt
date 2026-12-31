@@ -96,6 +96,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -845,6 +846,27 @@ fun MediaGridCard(
  * large 54dp rounded artwork, Add-to-Queue shortcut, and overflow sheet trigger.
  */
 @Composable
+fun ExplicitBadge(modifier: Modifier = Modifier) {
+    val palette = currentGlassPalette()
+    Box(
+        modifier = modifier
+            .size(14.dp)
+            .clip(RoundedCornerShape(3.dp))
+            .background(palette.textMuted.copy(alpha = if (palette.isDark) 0.80f else 0.72f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "E",
+            color = if (palette.isDark) Color(0xFF0A0F1A) else Color.White,
+            fontSize = 8.5.sp,
+            lineHeight = 9.sp,
+            fontWeight = FontWeight.Black,
+            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+        )
+    }
+}
+
+@Composable
 fun TrackRowItem(
     track: TrackItem,
     isActive: Boolean,
@@ -929,17 +951,6 @@ fun TrackRowItem(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                if (track.isExplicit) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(palette.pillActiveBg)
-                            .border(0.6.dp, palette.subtleBorder, RoundedCornerShape(4.dp))
-                            .padding(horizontal = 4.dp, vertical = 0.5.dp),
-                    ) {
-                        Text("E", color = palette.textPrimary, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
-                    }
-                }
                 if (!track.isOfficialMusic) {
                     Box(
                         modifier = Modifier
@@ -951,16 +962,24 @@ fun TrackRowItem(
                     }
                 }
             }
-            Text(
-                text = buildString {
-                    append(track.artistLine())
-                    track.duration?.takeIf { it.isNotBlank() }?.let { append(" · $it") }
-                },
-                color = palette.textMuted,
-                fontSize = 12.5.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                if (track.isExplicit) {
+                    ExplicitBadge()
+                }
+                Text(
+                    text = buildString {
+                        append(track.artistLine())
+                        track.duration?.takeIf { it.isNotBlank() }?.let { append(" · $it") }
+                    },
+                    color = palette.textMuted,
+                    fontSize = 12.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
 
         if (!isActive) {
