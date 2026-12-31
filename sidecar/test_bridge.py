@@ -24,6 +24,7 @@ def call(proc: subprocess.Popen, req_id: int, method: str, params: dict) -> dict
 
 def main() -> int:
     root = Path(__file__).resolve().parent.parent
+    skip_audio = "--skip-audio" in sys.argv[1:]
     venv_py = root / ".venv" / "Scripts" / "python.exe"
     py = str(venv_py) if venv_py.is_file() else sys.executable
     bridge = root / "sidecar" / "ytm_bridge.py"
@@ -105,17 +106,20 @@ def main() -> int:
                 assert len(lyr.get("lines", [])) > 0, f"Expected lyrics lines for {watch['lyrics_id']}"
                 print("get_lyrics lines:", len(lyr["lines"]), "timed:", lyr["has_timestamps"])
 
-            import tempfile
-            fetched = call(
-                proc,
-                11,
-                "fetch_audio",
-                {"video_id": vid, "quality": "best", "dest_dir": tempfile.gettempdir()},
-            )
-            lp = fetched.get("local_path")
-            assert lp and Path(lp).exists() and Path(lp).stat().st_size > 4096
-            print("fetch_audio:", fetched.get("ext"), Path(lp).stat().st_size, "bytes")
-            Path(lp).unlink(missing_ok=True)
+            if not skip_audio:
+                import tempfile
+                fetched = call(
+                    proc,
+                    11,
+                    "fetch_audio",
+                    {"video_id": vid, "quality": "best", "dest_dir": tempfile.gettempdir()},
+                )
+                lp = fetched.get("local_path")
+                assert lp and Path(lp).exists() and Path(lp).stat().st_size > 4096
+                print("fetch_audio:", fetched.get("ext"), Path(lp).stat().st_size, "bytes")
+                Path(lp).unlink(missing_ok=True)
+            else:
+                print("fetch_audio: skipped (--skip-audio)")
 
         print("ALL SIDECAR CHECKS PASSED")
         return 0

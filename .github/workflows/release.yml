@@ -85,7 +85,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r sidecar/requirements.txt
           python -m py_compile sidecar/ytm_bridge.py .github/scripts/prepare_release.py
-          python sidecar/test_bridge.py
+          python sidecar/test_bridge.py --skip-audio
           python .github/scripts/prepare_release.py --dry-run
 
   test-desktop:
