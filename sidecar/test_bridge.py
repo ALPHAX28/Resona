@@ -24,11 +24,12 @@ def call(proc: subprocess.Popen, req_id: int, method: str, params: dict) -> dict
 
 def main() -> int:
     root = Path(__file__).resolve().parent.parent
-    py = root / ".venv" / "Scripts" / "python.exe"
+    venv_py = root / ".venv" / "Scripts" / "python.exe"
+    py = str(venv_py) if venv_py.is_file() else sys.executable
     bridge = root / "sidecar" / "ytm_bridge.py"
 
     proc = subprocess.Popen(
-        [str(py), str(bridge)],
+        [py, str(bridge)],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,

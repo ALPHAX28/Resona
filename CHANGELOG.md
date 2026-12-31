@@ -25,6 +25,7 @@ All notable changes to **Resona Desktop** and **Resona Android** are documented 
 - **Strict Branch Guardrail:** Updated `AGENTS.md` and `CONTRIBUTING.md` so day-to-day pushes go strictly to `dev` and never merge to `main` unless explicitly requested.
 
 ### Changed
+- **Single Unified CI & Release Pipeline:** Merged `ci.yml` into `.github/workflows/release.yml` (`CI & Release Pipeline`) so merges to `main` run the test suite once before building and publishing releases, and pull requests run tests only. Fixed cross-platform Python resolution in `sidecar/test_bridge.py` and Android SDK setup (`android-36` / `build-tools;36.0.0`).
 - **Direct Playback for Single Releases (Android & Desktop):** Tapping any `Single` card (or any 1-track release such as a single mashup) now resolves and plays the song directly with an auto-generated radio queue instead of opening a 1-song album page; multi-track EPs and Albums still open their full release pages. Android `Single` cards also display a subtle corner play badge.
 - **In-Place Artist Switching in Song Details:** Tapping co-artist pills inside the Song **Details** sheet/modal updates the `About Artist` preview inline; tapping **Profile** opens that artist's full page.
 - **Smarter Recommendation Engine:** Upgraded ranking with seed artist/co-artist affinity, shared album bonus, title keyword overlap, official-music priority, explicit filtering, and stronger artist diversity spacing.
