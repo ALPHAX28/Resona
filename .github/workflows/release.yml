@@ -324,3 +324,52 @@ jobs:
           draft: false
           prerelease: false
           generate_release_notes: false
+
+      - name: Update README download links
+        if: github.ref == 'refs/heads/main'
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: repo-main
+          persist-credentials: true
+
+      - name: Commit updated README download links
+        if: github.ref == 'refs/heads/main'
+        working-directory: repo-main
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          REPO: ${{ github.repository }}
+          APK_SIGNED: ${{ needs.build-android.outputs.apk_signed }}
+        run: |
+          python - <<'PY'
+          import os, re
+          from pathlib import Path
+
+          p = Path("README.md")
+          text = p.read_text(encoding="utf-8")
+          tag = os.environ["TAG"]
+          ver = os.environ["VERSION"]
+          repo = os.environ["REPO"]
+          apk_signed = os.environ.get("APK_SIGNED") == "true"
+
+          win_file = f"Resona-Setup-v{ver}.exe"
+          win_url = f"https://github.com/{repo}/releases/download/{tag}/{win_file}"
+          win_row = f"| **Windows Desktop** | [{win_file}]({win_url}) | `{tag}` | Windows 10/11 |"
+          text = re.sub(r"^\|\s*\*\*Windows Desktop\*\*.*$", win_row, text, flags=re.MULTILINE)
+
+          if apk_signed:
+              apk_file = f"Resona-v{ver}-release.apk"
+              apk_url = f"https://github.com/{repo}/releases/download/{tag}/{apk_file}"
+              apk_row = f"| **Android** | [{apk_file}]({apk_url}) | `{tag}` | Android 8.0+ |"
+              text = re.sub(r"^\|\s*\*\*Android\*\*.*$", apk_row, text, flags=re.MULTILINE)
+
+          p.write_text(text, encoding="utf-8")
+          PY
+          if ! git diff --quiet README.md; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add README.md
+            git commit -m "chore(release): update README download links for ${TAG} [skip ci]"
+            git push origin main
+          fi

@@ -35,8 +35,8 @@ Pre-built binaries are published on the [GitHub Releases](https://github.com/ALP
 
 | Platform | Artifact | Version | Requirements |
 | :--- | :--- | :--- | :--- |
-| **Windows Desktop** | `Resona-Setup-vX.Y.Z.exe` | [Latest release](https://github.com/ALPHAX28/Resona/releases/latest) | Windows 10/11 |
-| **Android** | `Resona-vX.Y.Z-release.apk` | [Latest release](https://github.com/ALPHAX28/Resona/releases/latest) | Android 8.0+ |
+| **Windows Desktop** | [Resona-Setup-v1.0.0.exe](https://github.com/ALPHAX28/Resona/releases/download/v1.0.0/Resona-Setup-v1.0.0.exe) | `v1.0.0` | Windows 10/11 |
+| **Android** | [Resona-v1.0.0-release.apk](https://github.com/ALPHAX28/Resona/releases/download/v1.0.0/Resona-v1.0.0-release.apk) | `v1.0.0` | Android 8.0+ |
 
 ---
 

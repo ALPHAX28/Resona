@@ -6,7 +6,7 @@ All notable changes to **Resona Desktop** and **Resona Android** are documented 
 
 ### Changed
 - **Faster Windows CI & Rust Builds:** Enabled `CARGO_INCREMENTAL=0`, `CARGO_PROFILE_DEV_DEBUG=0`, single-pass `cargo test --release` + installer packaging on `windows-latest`, and trimmed unused `image` codecs (`png`, `jpeg`, `webp`, `gif`, `ico`).
-- **README Updates:** Replaced the public Shields release badge (broken on private repos) with a direct GitHub Releases badge and generalized the `Downloads` table to `Latest release` (`Windows 10/11`, `Android 8.0+`).
+- **README Updates:** Replaced the public Shields release badge (broken on private repos) with a direct GitHub Releases badge, added direct `v1.0.0` installer/APK download links to the `Downloads` table (`Windows 10/11`, `Android 8.0+`), and automated updating those links on every new release via `publish-release` (`[skip ci]`).
 - **Cleaner Release Notes:** Updated `prepare_release.py` to publish curated `## Unreleased` highlights without duplicating raw commit logs (falling back to categorized commits only when `## Unreleased` is empty).
 
 ---
