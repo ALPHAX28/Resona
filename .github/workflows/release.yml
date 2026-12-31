@@ -19,6 +19,8 @@ permissions:
 
 env:
   GIT_DEFAULT_HASH: sha256
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
 
 concurrency:
   group: resona-pipeline-${{ github.ref }}
@@ -90,6 +92,7 @@ jobs:
 
   test-desktop:
     name: Test Desktop (Rust)
+    if: github.event_name == 'pull_request'
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -139,11 +142,11 @@ jobs:
           ./gradlew testDebugUnitTest --no-daemon --console=plain
 
   # ---------------------------------------------------------------------------
-  # Stage 2: Release builds (ONLY run on main push/dispatch when ALL tests pass)
+  # Stage 2: Release builds (single Rust release compile runs tests first)
   # ---------------------------------------------------------------------------
   build-desktop:
-    name: Build Windows Desktop Installer
-    needs: [prepare, test-sidecar, test-desktop, test-android]
+    name: Test & Build Windows Desktop Installer
+    needs: [prepare, test-sidecar, test-android]
     if: github.event_name != 'pull_request' && needs.prepare.outputs.skip != 'true'
     runs-on: windows-latest
     steps:
@@ -159,6 +162,9 @@ jobs:
           workspaces: |
             . -> target
             installer -> installer/target
+
+      - name: Run full Desktop unit test suite (release)
+        run: cargo test --release
 
       - name: Set up Python 3.14
         uses: actions/setup-python@v5
@@ -189,7 +195,7 @@ jobs:
 
   build-android:
     name: Build Signed Android APK
-    needs: [prepare, test-sidecar, test-desktop, test-android]
+    needs: [prepare, test-sidecar, test-android]
     if: github.event_name != 'pull_request' && needs.prepare.outputs.skip != 'true'
     runs-on: ubuntu-latest
     outputs:
