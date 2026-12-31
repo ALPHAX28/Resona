@@ -19,6 +19,8 @@ permissions:
 
 env:
   GIT_DEFAULT_HASH: sha256
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
 
 concurrency:
   group: resona-pipeline-${{ github.ref }}
@@ -90,6 +92,7 @@ jobs:
 
   test-desktop:
     name: Test Desktop (Rust)
+    if: github.event_name == 'pull_request'
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -139,11 +142,11 @@ jobs:
           ./gradlew testDebugUnitTest --no-daemon --console=plain
 
   # ---------------------------------------------------------------------------
-  # Stage 2: Release builds (ONLY run on main push/dispatch when ALL tests pass)
+  # Stage 2: Release builds (single Rust release compile runs tests first)
   # ---------------------------------------------------------------------------
   build-desktop:
-    name: Build Windows Desktop Installer
-    needs: [prepare, test-sidecar, test-desktop, test-android]
+    name: Test & Build Windows Desktop Installer
+    needs: [prepare, test-sidecar, test-android]
     if: github.event_name != 'pull_request' && needs.prepare.outputs.skip != 'true'
     runs-on: windows-latest
     steps:
@@ -159,6 +162,9 @@ jobs:
           workspaces: |
             . -> target
             installer -> installer/target
+
+      - name: Run full Desktop unit test suite (release)
+        run: cargo test --release
 
       - name: Set up Python 3.14
         uses: actions/setup-python@v5
@@ -189,7 +195,7 @@ jobs:
 
   build-android:
     name: Build Signed Android APK
-    needs: [prepare, test-sidecar, test-desktop, test-android]
+    needs: [prepare, test-sidecar, test-android]
     if: github.event_name != 'pull_request' && needs.prepare.outputs.skip != 'true'
     runs-on: ubuntu-latest
     outputs:
@@ -318,3 +324,52 @@ jobs:
           draft: false
           prerelease: false
           generate_release_notes: false
+
+      - name: Update README download links
+        if: github.ref == 'refs/heads/main'
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: repo-main
+          persist-credentials: true
+
+      - name: Commit updated README download links
+        if: github.ref == 'refs/heads/main'
+        working-directory: repo-main
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          REPO: ${{ github.repository }}
+          APK_SIGNED: ${{ needs.build-android.outputs.apk_signed }}
+        run: |
+          python - <<'PY'
+          import os, re
+          from pathlib import Path
+
+          p = Path("README.md")
+          text = p.read_text(encoding="utf-8")
+          tag = os.environ["TAG"]
+          ver = os.environ["VERSION"]
+          repo = os.environ["REPO"]
+          apk_signed = os.environ.get("APK_SIGNED") == "true"
+
+          win_file = f"Resona-Setup-v{ver}.exe"
+          win_url = f"https://github.com/{repo}/releases/download/{tag}/{win_file}"
+          win_row = f"| **Windows Desktop** | [{win_file}]({win_url}) | `{tag}` | Windows 10/11 |"
+          text = re.sub(r"^\|\s*\*\*Windows Desktop\*\*.*$", win_row, text, flags=re.MULTILINE)
+
+          if apk_signed:
+              apk_file = f"Resona-v{ver}-release.apk"
+              apk_url = f"https://github.com/{repo}/releases/download/{tag}/{apk_file}"
+              apk_row = f"| **Android** | [{apk_file}]({apk_url}) | `{tag}` | Android 8.0+ |"
+              text = re.sub(r"^\|\s*\*\*Android\*\*.*$", apk_row, text, flags=re.MULTILINE)
+
+          p.write_text(text, encoding="utf-8")
+          PY
+          if ! git diff --quiet README.md; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add README.md
+            git commit -m "chore(release): update README download links for ${TAG} [skip ci]"
+            git push origin main
+          fi

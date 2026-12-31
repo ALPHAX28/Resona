@@ -14,7 +14,12 @@ Whenever you **add, change, or remove** a feature, setting, build command, depen
 
 ## 2. Branding & Repository Conventions
 - Refer to the project strictly as **Resona** in `README.md`, documentation, and user-facing UI — never use `PulseMusic`.
-- **Branches:** ALWAYS push active development strictly to **`dev`**. **NEVER merge or push to `main`** unless the user explicitly instructs you to merge/release to `main` in that turn. Pushes to `dev` do **not** run CI/CD (test and build `dev` locally). Merging to `main` triggers the automated test-gated GitHub Actions release pipeline (`.github/workflows/release.yml`) when workflows are enabled.
+- **Branches:** ALWAYS push active development strictly to **`dev`**. **NEVER merge or push to `main`** unless the user explicitly instructs you to merge/release to `main` in that turn. Pushes to `dev` do **not** run CI/CD (test and build `dev` locally). Merging to `main` triggers the automated test-gated GitHub Actions release pipeline (`.github/workflows/release.yml`).
+- **Pull Requests (`dev` → `main`):** After pushing changes to `dev`:
+  - Check for an existing open PR from `dev` to `main`.
+  - **If an open PR already exists (unmerged):** Update that PR's title and body with the latest cumulative commits, summary, changes, and verification results.
+  - **If no open PR exists (already merged or closed):** Open a new PR from `dev` to `main` with a proper Conventional Commit title, structured summary, commits list, verification results, and next-release preview.
+  - Never merge the PR unless explicitly asked.
 - **Conventional Commits (drives auto-versioning & release notes):** Always use Conventional Commit prefixes when committing (`feat:` / `feat(scope):` → minor bump, `fix:` / `perf:` / `refactor:` / `remove:` / `docs:` / `chore:` / `ci:` / `test:` → patch bump, `feat!:` / `fix!:` or `BREAKING CHANGE:` in commit body → major bump).
 - **CI/CD Status:** Unified into a single workflow — **CI & Release Pipeline** (`.github/workflows/release.yml`) — active on `main` (runs all 3 test suites once on PRs and merges; only builds/publishes releases on `main` pushes/dispatches when all tests pass).
 - **No Debug or Log Lines:** STRICTLY NEVER commit or push temporary diagnostic logs, verbose debug logging, or print statements (`Log.d`/`Log.w`/`Log.v`, `println!`, `eprintln!`, `dbg!`, `print()`, etc.) added during troubleshooting. Always remove them and inspect `git diff` before committing.

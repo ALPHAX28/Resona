@@ -175,13 +175,17 @@ def build_release_notes(
 
     if changelog_highlights:
         sections.extend([changelog_highlights, ""])
-
-    buckets = categorize_commits(commits)
-    for title, items in buckets.items():
-        if items:
-            sections.append(f"### {title}")
-            sections.extend(items)
-            sections.append("")
+    else:
+        buckets = categorize_commits(commits)
+        primary_keys = ("Features", "Improvements & Changes", "Bug Fixes", "Removed")
+        has_primary = any(buckets[k] for k in primary_keys)
+        keys_to_emit = primary_keys if has_primary else tuple(buckets.keys())
+        for title in keys_to_emit:
+            items = buckets[title]
+            if items:
+                sections.append(f"### {title}")
+                sections.extend(items)
+                sections.append("")
 
     if prev_tag and repo:
         sections.append(f"**Full Changelog**: https://github.com/{repo}/compare/{prev_tag}...{tag}")
