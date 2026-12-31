@@ -234,7 +234,7 @@ class InnerTubeClient(context: Context) {
             // Pull up to 2 continuation pages for richer curated shelves (Trending, New albums & singles, Cozy Season, etc.)
             var nextToken = findFirstContinuationToken(homeRoot)
             var hops = 0
-            while (nextToken != null && hops < 2 && shelves.size < 14) {
+            while (nextToken != null && hops < 3 && shelves.size < 16) {
                 hops++
                 val contRoot = postMusicJson(
                     "browse",
@@ -263,7 +263,7 @@ class InnerTubeClient(context: Context) {
 
         // Augment with Explore shelves (New releases, charts, curated playlists) so Home stays rich and varied
         val exploreRoot = exploreDef.await()
-        if (exploreRoot != null && shelves.size < 12) {
+        if (exploreRoot != null && shelves.size < 16) {
             parseShelvesFromBrowse(exploreRoot).forEach { shelf ->
                 val isDup = shelves.any { it.title.equals(shelf.title, ignoreCase = true) }
                 if (!isDup && !shelf.title.contains("video", ignoreCase = true)) {

@@ -83,6 +83,7 @@ import com.resona.music.player.ResonaAudioDsp
 import com.resona.music.ui.components.FrostedPillButton
 import com.resona.music.ui.components.GlassCard
 import com.resona.music.ui.components.ResonaArtwork
+import com.resona.music.ui.components.horizontalEdgeFade
 import com.resona.music.ui.theme.ResonaWaveMint
 import com.resona.music.ui.theme.currentGlassPalette
 import com.resona.music.viewmodel.ActiveBottomSheet
@@ -589,10 +590,12 @@ fun ResonaModalHost(
                         }
 
                         // Sound Profile Presets
+                        val eqPresetScroll = androidx.compose.foundation.rememberScrollState()
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
+                                .horizontalEdgeFade(eqPresetScroll, fadeWidth = 22.dp)
+                                .horizontalScroll(eqPresetScroll),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             ResonaAudioDsp.presets.keys.forEach { preset ->

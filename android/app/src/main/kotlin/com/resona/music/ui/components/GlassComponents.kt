@@ -22,6 +22,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -605,6 +606,48 @@ fun MarqueeTitleText(
     }
 }
 
+/**
+ * Applies a smooth horizontal alpha fade on the left and/or right edges whenever
+ * a horizontally scrollable container has more content off-screen, avoiding harsh text clips.
+ */
+fun Modifier.horizontalEdgeFade(
+    scrollState: ScrollState,
+    fadeWidth: Dp = 26.dp,
+): Modifier = this
+    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+    .drawWithContent {
+        drawContent()
+        val fadePx = fadeWidth.toPx().coerceAtMost(size.width / 2f)
+        if (fadePx <= 0f) return@drawWithContent
+        val leftFraction = (scrollState.value / fadePx).coerceIn(0f, 1f)
+        val rightRemaining = (scrollState.maxValue - scrollState.value).coerceAtLeast(0)
+        val rightFraction = (rightRemaining / fadePx).coerceIn(0f, 1f)
+        if (leftFraction > 0f) {
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(Color.Transparent, Color.Black),
+                    startX = 0f,
+                    endX = fadePx * leftFraction,
+                ),
+                size = androidx.compose.ui.geometry.Size(fadePx * leftFraction, size.height),
+                blendMode = BlendMode.DstIn,
+            )
+        }
+        if (rightFraction > 0f) {
+            val w = fadePx * rightFraction
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(Color.Black, Color.Transparent),
+                    startX = size.width - w,
+                    endX = size.width,
+                ),
+                topLeft = androidx.compose.ui.geometry.Offset(size.width - w, 0f),
+                size = androidx.compose.ui.geometry.Size(w, size.height),
+                blendMode = BlendMode.DstIn,
+            )
+        }
+    }
+
 @Composable
 fun SegmentedGlassTabs(
     labels: List<String>,
@@ -688,48 +731,54 @@ fun SegmentedGlassTabs(
         }
     }
 
-    Row(
+    Box(
         modifier = modifier
             .onGloballyPositioned { viewportWidthPx = it.size.width }
             .clip(CircleShape)
             .background(palette.pillBg)
             .border(0.8.dp, palette.subtleBorder, CircleShape)
-            .horizontalScroll(scrollState)
             .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        labels.forEachIndexed { idx, label ->
-            val selected = idx == selectedIndex
-            val bg by animateColorAsState(
-                targetValue = if (selected) palette.ctaBg else Color.Transparent,
-                animationSpec = tween(180, easing = FastOutSlowInEasing),
-                label = "tabBg",
-            )
-            val fg by animateColorAsState(
-                targetValue = if (selected) palette.ctaFg else palette.textMuted,
-                animationSpec = tween(180),
-                label = "tabFg",
-            )
-            Box(
-                modifier = Modifier
-                    .onGloballyPositioned { coords ->
-                        tabBounds[idx] = coords.positionInParent().x.toInt() to coords.size.width
-                    }
-                    .clip(CircleShape)
-                    .background(bg)
-                    .clickable { onSelect(idx) }
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = label,
-                    color = fg,
-                    fontSize = 12.5.sp,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+        Row(
+            modifier = Modifier
+                .clip(CircleShape)
+                .horizontalEdgeFade(scrollState, fadeWidth = 28.dp)
+                .horizontalScroll(scrollState),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            labels.forEachIndexed { idx, label ->
+                val selected = idx == selectedIndex
+                val bg by animateColorAsState(
+                    targetValue = if (selected) palette.ctaBg else Color.Transparent,
+                    animationSpec = tween(180, easing = FastOutSlowInEasing),
+                    label = "tabBg",
                 )
+                val fg by animateColorAsState(
+                    targetValue = if (selected) palette.ctaFg else palette.textMuted,
+                    animationSpec = tween(180),
+                    label = "tabFg",
+                )
+                Box(
+                    modifier = Modifier
+                        .onGloballyPositioned { coords ->
+                            tabBounds[idx] = coords.positionInParent().x.toInt() to coords.size.width
+                        }
+                        .clip(CircleShape)
+                        .background(bg)
+                        .clickable { onSelect(idx) }
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        color = fg,
+                        fontSize = 12.5.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }

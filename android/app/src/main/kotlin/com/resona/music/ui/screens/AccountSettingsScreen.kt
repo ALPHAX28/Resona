@@ -343,19 +343,7 @@ fun AccountSettingsScreen(
         item(key = "set-updates") {
             GlassCard {
                 Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("Updates", color = palette.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                        Text(
-                            "v${BuildConfig.VERSION_NAME}",
-                            color = palette.textMuted,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
-                    }
+                    Text("Updates", color = palette.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     SettingToggleRow(
                         title = "Auto-Update",
                         subtitle = if (ResonaUpdater.isReleaseBuild) {
@@ -491,6 +479,22 @@ fun AccountSettingsScreen(
                         FrostedPillButton("Clear", leadingIcon = Icons.Rounded.DeleteOutline, onClick = onClearRecent)
                     }
                 }
+            }
+        }
+
+        item(key = "set-version-footer") {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp, bottom = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "Resona · v${BuildConfig.VERSION_NAME}",
+                    color = palette.textMuted.copy(alpha = 0.72f),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                )
             }
         }
 

@@ -528,9 +528,9 @@ pub fn render(
             "set-auto-update",
             "Auto-Update",
             if crate::services::updater::is_release_build() {
-                format!("Version v{} · Download updates automatically", crate::services::updater::current_version())
+                "Download updates automatically"
             } else {
-                format!("Version v{} · Dev build — release checks off", crate::services::updater::current_version())
+                "Dev build — release checks off"
             },
             app.config.auto_update,
             palette,
@@ -691,7 +691,24 @@ pub fn render(
             .child(header)
             .child(library_sync_card)
             .child(backup_card)
-            .child(prefs_card),
+            .child(prefs_card)
+            .child(
+                h_flex()
+                    .w_full()
+                    .pt_2()
+                    .pb_4()
+                    .justify_center()
+                    .child(
+                        div()
+                            .text_size(px(12.5))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(palette.text_muted.opacity(0.72))
+                            .child(format!(
+                                "Resona · v{}",
+                                crate::services::updater::current_version()
+                            )),
+                    ),
+            ),
     )
 }
 

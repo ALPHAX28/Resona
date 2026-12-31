@@ -866,6 +866,179 @@ pub fn render(
                 cx,
             )
             .into_any_element()
+        } else if order_ix % 4 == 2 && shelf.items.len() >= 5 {
+            // Editorial Mosaic Bento Grid (featured hero card left + 2x2 compact grid right)
+            let hero_card = shelf.items[0].clone();
+            let side_cards: Vec<MediaCardItem> = shelf.items.iter().skip(1).take(4).cloned().collect();
+            let hero_click = hero_card.clone();
+            let hero_art = hero_card.thumbnail_url.clone().unwrap_or_default();
+            h_flex()
+                .w_full()
+                .gap_3()
+                .items_stretch()
+                .child(
+                    div()
+                        .id(("home-bento-hero", order_ix))
+                        .relative()
+                        .flex_1()
+                        .min_h(px(210.))
+                        .rounded(px(18.))
+                        .overflow_hidden()
+                        .border_1()
+                        .border_color(palette.specular_border)
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.open_card(&hero_click, window, cx);
+                        }))
+                        .child(
+                            img(hero_art)
+                                .size_full()
+                                .object_fit(ObjectFit::Cover),
+                        )
+                        .child(
+                            div().absolute().inset_0().bg(linear_gradient(
+                                180.,
+                                linear_color_stop(hsla(0., 0., 0., 0.05), 0.2),
+                                linear_color_stop(hsla(0., 0., 0., 0.85), 1.0),
+                            )),
+                        )
+                        .child(
+                            v_flex()
+                                .absolute()
+                                .bottom_0()
+                                .left_0()
+                                .right_0()
+                                .p_4()
+                                .gap_0p5()
+                                .child(
+                                    div()
+                                        .text_size(px(18.))
+                                        .font_weight(FontWeight::EXTRA_BOLD)
+                                        .text_color(gpui_kit::white())
+                                        .truncate()
+                                        .child(hero_card.title),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(12.5))
+                                        .text_color(gpui_kit::white().opacity(0.8))
+                                        .truncate()
+                                        .child(hero_card.subtitle),
+                                ),
+                        ),
+                )
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .gap_3()
+                        .children(side_cards.chunks(2).enumerate().map(|(r_ix, pair)| {
+                            h_flex()
+                                .flex_1()
+                                .gap_3()
+                                .children(pair.iter().cloned().enumerate().map(|(c_ix, card)| {
+                                    let click_card = card.clone();
+                                    let thumb = card.thumbnail_url.clone();
+                                    h_flex()
+                                        .id(("home-bento-tile", order_ix * 10 + r_ix * 2 + c_ix))
+                                        .flex_1()
+                                        .min_w_0()
+                                        .p_2p5()
+                                        .gap_2p5()
+                                        .items_center()
+                                        .rounded(px(14.))
+                                        .bg(palette.card_bg)
+                                        .border_1()
+                                        .border_color(palette.subtle_border)
+                                        .cursor_pointer()
+                                        .hover(|s| {
+                                            s.bg(palette.card_hover_bg)
+                                                .border_color(palette.specular_border)
+                                        })
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            this.open_card(&click_card, window, cx);
+                                        }))
+                                        .child(cover_art(thumb.as_deref(), 54., 10., palette))
+                                        .child(
+                                            v_flex()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .gap_0p5()
+                                                .child(
+                                                    div()
+                                                        .truncate()
+                                                        .text_size(px(13.))
+                                                        .font_weight(FontWeight::BOLD)
+                                                        .text_color(palette.text_primary)
+                                                        .child(card.title),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .truncate()
+                                                        .text_size(px(11.5))
+                                                        .text_color(palette.text_muted)
+                                                        .child(card.subtitle),
+                                                ),
+                                        )
+                                }))
+                        })),
+                )
+                .into_any_element()
+        } else if order_ix % 4 == 3 && shelf.items.len() >= 3 {
+            // Wide Landscape Showcase Row
+            h_flex()
+                .w_full()
+                .gap_3()
+                .children(shelf.items.iter().take(3).cloned().enumerate().map(|(w_ix, card)| {
+                    let click_card = card.clone();
+                    let thumb = card.thumbnail_url.clone().unwrap_or_default();
+                    div()
+                        .id(("home-wide-card", order_ix * 10 + w_ix))
+                        .relative()
+                        .flex_1()
+                        .h(px(152.))
+                        .rounded(px(16.))
+                        .overflow_hidden()
+                        .border_1()
+                        .border_color(palette.subtle_border)
+                        .cursor_pointer()
+                        .hover(|s| s.border_color(palette.specular_border))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.open_card(&click_card, window, cx);
+                        }))
+                        .child(img(thumb).size_full().object_fit(ObjectFit::Cover))
+                        .child(
+                            div().absolute().inset_0().bg(linear_gradient(
+                                180.,
+                                linear_color_stop(hsla(0., 0., 0., 0.08), 0.15),
+                                linear_color_stop(hsla(0., 0., 0., 0.86), 1.0),
+                            )),
+                        )
+                        .child(
+                            v_flex()
+                                .absolute()
+                                .bottom_0()
+                                .left_0()
+                                .right_0()
+                                .p_3p5()
+                                .gap_0p5()
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .text_size(px(14.5))
+                                        .font_weight(FontWeight::EXTRA_BOLD)
+                                        .text_color(gpui_kit::white())
+                                        .child(card.title),
+                                )
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .text_size(px(11.5))
+                                        .text_color(gpui_kit::white().opacity(0.8))
+                                        .child(card.subtitle),
+                                ),
+                        )
+                }))
+                .into_any_element()
         } else {
             horizontal_shelf(
                 match order_ix {
@@ -883,7 +1056,7 @@ pub fn render(
                     _ => "home-cx",
                 },
                 &shelf.items,
-                if order_ix % 3 == 2 { card_w * 0.92 } else { card_w },
+                card_w,
                 palette,
                 cx,
             )
@@ -893,6 +1066,80 @@ pub fn render(
         section = section.child(shelf_body);
         body = body.child(section);
     }
+
+    // Vibrant Explore by Vibe Bento Grid on Desktop Home
+    let bento_vibes: [(&str, &str, gpui_kit::Hsla, gpui_kit::Hsla); 6] = [
+        ("Romance", "Warm & soulful", hsla(0.96, 0.78, 0.50, 0.52), hsla(0.96, 0.76, 0.28, 0.72)),
+        ("Party", "High energy", hsla(0.09, 0.90, 0.50, 0.50), hsla(0.06, 0.85, 0.30, 0.72)),
+        ("Chill", "Easy listening", hsla(0.55, 0.85, 0.48, 0.50), hsla(0.57, 0.82, 0.28, 0.72)),
+        ("Late Night", "After hours", hsla(0.76, 0.78, 0.56, 0.50), hsla(0.76, 0.75, 0.28, 0.72)),
+        ("Commute", "Road trip", hsla(0.43, 0.76, 0.42, 0.50), hsla(0.44, 0.74, 0.24, 0.72)),
+        ("Feel Good", "Bright vibes", hsla(0.90, 0.78, 0.56, 0.50), hsla(0.90, 0.74, 0.30, 0.72)),
+    ];
+    body = body.child(
+        v_flex()
+            .w_full()
+            .gap_3p5()
+            .child(
+                div()
+                    .text_size(px(24.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(palette.text_primary)
+                    .child("Explore by Vibe"),
+            )
+            .children(bento_vibes.chunks(3).enumerate().map(|(r_ix, row)| {
+                h_flex()
+                    .w_full()
+                    .gap_3()
+                    .children(row.iter().enumerate().map(|(c_ix, &(label, sub, c1, c2))| {
+                        let mood_label = label.to_string();
+                        v_flex()
+                            .id(("home-vibe-bento", r_ix * 3 + c_ix))
+                            .flex_1()
+                            .h(px(86.))
+                            .p_4()
+                            .justify_center()
+                            .gap_0p5()
+                            .rounded(px(16.))
+                            .bg(linear_gradient(135., linear_color_stop(c1, 0.0), linear_color_stop(c2, 1.0)))
+                            .border_1()
+                            .border_color(gpui_kit::white().opacity(0.16))
+                            .cursor_pointer()
+                            .hover(|s| s.opacity(0.92))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                let matched = this.explore_data.as_ref().and_then(|exp| {
+                                    exp.mood_groups
+                                        .iter()
+                                        .flat_map(|g| g.items.iter())
+                                        .find(|m| {
+                                            m.title
+                                                .to_ascii_lowercase()
+                                                .contains(&mood_label.to_ascii_lowercase())
+                                        })
+                                        .map(|m| (m.title.clone(), m.params.clone()))
+                                });
+                                if let Some((title, params)) = matched {
+                                    this.navigate(Route::MoodPlaylists { title, params }, window, cx);
+                                } else {
+                                    this.navigate(Route::Explore, window, cx);
+                                }
+                            }))
+                            .child(
+                                div()
+                                    .text_size(px(16.))
+                                    .font_weight(FontWeight::EXTRA_BOLD)
+                                    .text_color(gpui_kit::white())
+                                    .child(label),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(gpui_kit::white().opacity(0.84))
+                                    .child(sub),
+                            )
+                    }))
+            })),
+    );
 
     canvas_page_shell(
         palette,

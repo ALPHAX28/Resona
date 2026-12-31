@@ -58,6 +58,7 @@ import com.resona.music.ui.components.ResonaArtwork
 import com.resona.music.ui.components.SegmentedGlassTabs
 import com.resona.music.ui.components.ShimmerBox
 import com.resona.music.ui.components.TrackRowItem
+import com.resona.music.ui.components.horizontalEdgeFade
 import com.resona.music.ui.theme.ResonaWaveMint
 import com.resona.music.ui.theme.currentGlassPalette
 
@@ -203,10 +204,12 @@ fun SearchOverlay(
                 item(key = "search-controls") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (suggestions.isNotEmpty()) {
+                            val sugScroll = rememberScrollState()
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
+                                    .horizontalEdgeFade(sugScroll, fadeWidth = 22.dp)
+                                    .horizontalScroll(sugScroll),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 suggestions.forEach { s ->

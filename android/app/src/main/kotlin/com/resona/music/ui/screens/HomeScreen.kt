@@ -27,11 +27,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CenterFocusStrong
+import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.DirectionsRun
 import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -61,6 +66,7 @@ import com.resona.music.model.TrackItem
 import com.resona.music.ui.components.FrostedPillButton
 import com.resona.music.ui.components.MediaGridCard
 import com.resona.music.ui.components.ResonaArtwork
+import com.resona.music.ui.components.horizontalEdgeFade
 import com.resona.music.ui.components.ShimmerBox
 import com.resona.music.ui.components.TrackRowItem
 import com.resona.music.ui.theme.ResonaWaveMint
@@ -125,13 +131,16 @@ fun HomeScreen(
                     Triple("Late Night", Icons.Rounded.NightsStay, Color(0xFFE879F9)),
                 )
             }
+            val vibeScroll = rememberScrollState()
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp),
+                    .horizontalEdgeFade(vibeScroll, fadeWidth = 22.dp)
+                    .horizontalScroll(vibeScroll),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
+                Spacer(modifier = Modifier.width(6.dp))
                 vibes.forEach { (label, icon, tint) ->
                     val surfaceBrush = Brush.horizontalGradient(
                         listOf(
@@ -179,6 +188,7 @@ fun HomeScreen(
                         )
                     }
                 }
+                Spacer(modifier = Modifier.width(6.dp))
             }
         }
 
@@ -424,6 +434,11 @@ fun HomeScreen(
             }
         }
 
+        // 6.5. Vibrant Explore-by-Vibe Bento Grid
+        item(key = "home-vibe-bento") {
+            ExploreByVibeBentoGrid(onSelectMood = onQuickMoodSearch)
+        }
+
         // 7. Remaining varied shelves (Cozy Season, mixes, charts, playlists, artists, extra songs)
         val remainingCardShelves = shelves.filter { it.items.isNotEmpty() && it.title.lowercase() !in usedTitles }
         val remainingTrackShelves = shelves.filter { it.tracks.isNotEmpty() && it.title.lowercase() !in usedTitles }
@@ -438,14 +453,26 @@ fun HomeScreen(
                         networkMonitor = networkMonitor,
                         onOpenCard = onOpenCard,
                     )
-                    idx % 3 == 0 -> CompactTwoRowMixShelf(
+                    idx % 5 == 0 -> CompactTwoRowMixShelf(
                         title = shelf.title.ifBlank { "Curated Mixes" },
                         items = shelf.items,
                         networkMonitor = networkMonitor,
                         onOpenCard = onOpenCard,
                     )
-                    idx % 3 == 1 -> TallEditorialCardShelf(
+                    idx % 5 == 1 -> MosaicBentoShelf(
+                        title = shelf.title.ifBlank { "Curated Picks" },
+                        items = shelf.items,
+                        networkMonitor = networkMonitor,
+                        onOpenCard = onOpenCard,
+                    )
+                    idx % 5 == 2 -> TallEditorialCardShelf(
                         title = shelf.title.ifBlank { "Featured Picks" },
+                        items = shelf.items,
+                        networkMonitor = networkMonitor,
+                        onOpenCard = onOpenCard,
+                    )
+                    idx % 5 == 3 -> WidescreenShowcaseShelf(
+                        title = shelf.title.ifBlank { "In the Spotlight" },
                         items = shelf.items,
                         networkMonitor = networkMonitor,
                         onOpenCard = onOpenCard,
@@ -982,6 +1009,313 @@ private fun ArtistCircleShelf(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                }
+            }
+        }
+    }
+}
+
+private data class VibrantVibeTile(
+    val label: String,
+    val subtitle: String,
+    val icon: ImageVector,
+    val startColor: Color,
+    val endColor: Color,
+)
+
+@Composable
+private fun ExploreByVibeBentoGrid(
+    onSelectMood: (String) -> Unit,
+) {
+    val palette = currentGlassPalette()
+    val tiles = remember {
+        listOf(
+            VibrantVibeTile("Romance", "Warm & soulful", Icons.Rounded.Favorite, Color(0xFFE11D48), Color(0xFF881337)),
+            VibrantVibeTile("Party", "High energy", Icons.Rounded.LocalFireDepartment, Color(0xFFF59E0B), Color(0xFFB45309)),
+            VibrantVibeTile("Chill", "Easy listening", Icons.Rounded.Headphones, Color(0xFF0EA5E9), Color(0xFF0369A1)),
+            VibrantVibeTile("Late Night", "After hours", Icons.Rounded.NightsStay, Color(0xFFA855F7), Color(0xFF581C87)),
+            VibrantVibeTile("Commute", "Road trip", Icons.Rounded.DirectionsCar, Color(0xFF10B981), Color(0xFF047857)),
+            VibrantVibeTile("Feel Good", "Bright vibes", Icons.Rounded.AutoAwesome, Color(0xFFEC4899), Color(0xFF9D174D)),
+        )
+    }
+
+    Column(
+        modifier = Modifier.padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = "Explore by Vibe",
+            color = palette.textPrimary,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.ExtraBold,
+        )
+        tiles.chunked(2).forEach { pair ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                pair.forEach { tile ->
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(78.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(
+                                        tile.startColor.copy(alpha = if (palette.isDark) 0.58f else 0.85f),
+                                        tile.endColor.copy(alpha = if (palette.isDark) 0.72f else 0.92f),
+                                    ),
+                                ),
+                            )
+                            .border(0.9.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(18.dp))
+                            .clickable { onSelectMood(tile.label) }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                    ) {
+                        Icon(
+                            imageVector = tile.icon,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.22f),
+                            modifier = Modifier
+                                .size(54.dp)
+                                .align(Alignment.BottomEnd),
+                        )
+                        Column(
+                            modifier = Modifier.align(Alignment.CenterStart),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = tile.label,
+                                color = Color.White,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = tile.subtitle,
+                                color = Color.White.copy(alpha = 0.82f),
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MosaicBentoShelf(
+    title: String,
+    items: List<MediaCardItem>,
+    networkMonitor: NetworkMonitor,
+    onOpenCard: (MediaCardItem) -> Unit,
+) {
+    val palette = currentGlassPalette()
+    if (items.size < 3) {
+        CompactTwoRowMixShelf(title, items, networkMonitor, onOpenCard)
+        return
+    }
+    val hero = items.first()
+    val sideItems = items.drop(1).take(4)
+
+    Column(
+        modifier = Modifier.padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = title,
+            color = palette.textPrimary,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.ExtraBold,
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(210.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(palette.cardBg)
+                .border(0.8.dp, palette.specularBorder, RoundedCornerShape(20.dp))
+                .clickable { onOpenCard(hero) },
+        ) {
+            ResonaArtwork(
+                url = hero.thumbnailUrl,
+                contentDescription = hero.title,
+                cornerRadius = 0.dp,
+                networkMonitor = networkMonitor,
+                targetSizePx = 720,
+                modifier = Modifier.fillMaxSize(),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            0.42f to Color(0x5506080E),
+                            1f to Color(0xEB06080E),
+                        ),
+                    ),
+            )
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = hero.title,
+                    color = Color.White,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (hero.subtitle.isNotBlank()) {
+                    Text(
+                        text = hero.subtitle,
+                        color = Color.White.copy(alpha = 0.8f),
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        sideItems.chunked(2).forEach { pair ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                pair.forEach { card ->
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(62.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(palette.cardBg)
+                            .border(0.8.dp, palette.subtleBorder, RoundedCornerShape(14.dp))
+                            .clickable { onOpenCard(card) }
+                            .padding(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(9.dp),
+                    ) {
+                        ResonaArtwork(
+                            url = card.thumbnailUrl,
+                            contentDescription = card.title,
+                            cornerRadius = 10.dp,
+                            networkMonitor = networkMonitor,
+                            targetSizePx = 180,
+                            modifier = Modifier.size(50.dp),
+                        )
+                        Text(
+                            text = card.title,
+                            color = palette.textPrimary,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun WidescreenShowcaseShelf(
+    title: String,
+    items: List<MediaCardItem>,
+    networkMonitor: NetworkMonitor,
+    onOpenCard: (MediaCardItem) -> Unit,
+) {
+    val palette = currentGlassPalette()
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            text = title,
+            color = palette.textPrimary,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            items(items, key = { "wide_${title}_${it.id}_${it.title}" }) { card ->
+                Box(
+                    modifier = Modifier
+                        .width(248.dp)
+                        .height(142.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(palette.cardBg)
+                        .border(0.8.dp, palette.specularBorder, RoundedCornerShape(18.dp))
+                        .clickable { onOpenCard(card) },
+                ) {
+                    ResonaArtwork(
+                        url = card.thumbnailUrl,
+                        contentDescription = card.title,
+                        cornerRadius = 0.dp,
+                        networkMonitor = networkMonitor,
+                        targetSizePx = 640,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.horizontalGradient(
+                                    0f to Color(0xD806080E),
+                                    0.65f to Color(0x7006080E),
+                                    1f to Color.Transparent,
+                                ),
+                            ),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(10.dp)
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.22f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = "Open",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = 12.dp, bottom = 12.dp, end = 52.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = card.title,
+                            color = Color.White,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (card.subtitle.isNotBlank()) {
+                            Text(
+                                text = card.subtitle,
+                                color = Color.White.copy(alpha = 0.78f),
+                                fontSize = 11.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
             }
         }
